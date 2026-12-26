@@ -206,7 +206,7 @@ class EnvironmentTests(unittest.TestCase):
     def test_security_group_counts_and_parent(self):
         aws = AWS()
         row = {"GroupId": "sg-aaaaaaaa", "VpcId": VPC["VpcId"], "OwnerId": OWNER,
-               "IpPermissions": [{"IpProtocol": "tcp", "IpRanges": [{"Description": "private-detail"}]}],
+               "IpPermissions": [{"IpProtocol": "tcp", "IpRanges": [{"CidrIp": "192.0.2.0/24", "Description": "private-detail"}]}],
                "IpPermissionsEgress": []}
         aws.describe_security_groups = lambda **kwargs: {"SecurityGroups": [row]}
         item = cr("security_group")
@@ -225,3 +225,24 @@ class EnvironmentTests(unittest.TestCase):
             result = self.poll(aws, kinds=("security_group",), at=at, profile=PROFILE)
             self.assertEqual(result["streams"]["aws_security_group"]["status"], "unavailable")
             self.assertEqual(result["bundle"]["batches"][0]["coverage"], "unknown")
+
+    def test_security_group_fingerprint_changes_and_reordering(self):
+        aws = AWS()
+        rule = {"IpProtocol": "tcp", "FromPort": 443, "ToPort": 443,
+                "IpRanges": [{"CidrIp": "192.0.2.0/24"}, {"CidrIp": "198.51.100.0/24"}]}
+        row = {"GroupId": "sg-aaaaaaaa", "VpcId": VPC["VpcId"], "OwnerId": OWNER,
+               "IpPermissions": [rule], "IpPermissionsEgress": []}
+        aws.describe_security_groups = lambda **kwargs: {"SecurityGroups": [row]}
+        self.poll(aws, kinds=("security_group",))
+        initial = self.read("aws_security_group")[0]["current"]
+        rule["IpRanges"].reverse()
+        rule["IpRanges"][0]["Description"] = "ignored"
+        result = self.poll(aws, kinds=("security_group",), at=T2)
+        self.assertEqual(result["streams"]["aws_security_group"]["changes"], 0)
+        rule["FromPort"] = rule["ToPort"] = 8443
+        result = self.poll(aws, kinds=("security_group",), at=T3)
+        self.assertEqual(result["streams"]["aws_security_group"]["changes"], 1)
+        current = self.read("aws_security_group")[-1]["current"]
+        self.assertEqual(initial["ingress_permission_count"], current["ingress_permission_count"])
+        self.assertNotEqual(initial["ingress_permission_fingerprint"], current["ingress_permission_fingerprint"])
+        self.assertNotIn(b"192.0.2.0/24", self.db.read_bytes())
