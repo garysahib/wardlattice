@@ -1,0 +1,123 @@
+[
+  {
+    "detector_id": "dns-destination-class-rarity-behavioral",
+    "detector": "behavioral/detectors/network/dns_destination_class_rarity/detector.yaml",
+    "training": "tests/behavioral/categorical/dns-destination-class-rarity-training.jsonl",
+    "positive": "tests/behavioral/categorical/dns-destination-class-rarity-positive.jsonl",
+    "negative": "tests/behavioral/categorical/dns-destination-class-rarity-negative.jsonl",
+    "positive_case": "dns-destination-class-rarity-behavioral-positive",
+    "negative_case": "dns-destination-class-rarity-behavioral-negative",
+    "expected": [
+      {
+        "signal": "categorical_novelty",
+        "feature": "external_dynamic_dns"
+      },
+      {
+        "signal": "categorical_rarity",
+        "feature": "infrequent_reviewed_activity"
+      }
+    ]
+  },
+  {
+    "detector_id": "gateway-route-class-shift-behavioral",
+    "detector": "behavioral/detectors/edge/gateway_route_class_shift/detector.yaml",
+    "training": "tests/behavioral/categorical/gateway-route-class-shift-training.jsonl",
+    "positive": "tests/behavioral/categorical/gateway-route-class-shift-positive.jsonl",
+    "negative": "tests/behavioral/categorical/gateway-route-class-shift-negative.jsonl",
+    "positive_case": "gateway-route-class-shift-behavioral-positive",
+    "negative_case": "gateway-route-class-shift-behavioral-negative",
+    "expected": [
+      {
+        "signal": "categorical_distribution_shift",
+        "distance": 0.9
+      }
+    ]
+  },
+  {
+    "detector_id": "service-action-class-rarity-behavioral",
+    "detector": "behavioral/detectors/application/service_action_class_rarity/detector.yaml",
+    "training": "tests/behavioral/categorical/service-action-class-rarity-training.jsonl",
+    "positive": "tests/behavioral/categorical/service-action-class-rarity-positive.jsonl",
+    "negative": "tests/behavioral/categorical/service-action-class-rarity-negative.jsonl",
+    "positive_case": "service-action-class-rarity-behavioral-positive",
+    "negative_case": "service-action-class-rarity-behavioral-negative",
+    "expected": [
+      {
+        "signal": "categorical_novelty",
+        "feature": "admin_export"
+      },
+      {
+        "signal": "categorical_rarity",
+        "feature": "infrequent_reviewed_activity"
+      }
+    ]
+  },
+  {
+    "detector_id": "database-query-class-rarity-behavioral",
+    "detector": "behavioral/detectors/database/database_query_class_rarity/detector.yaml",
+    "training": "tests/behavioral/categorical/database-query-class-rarity-training.jsonl",
+    "positive": "tests/behavioral/categorical/database-query-class-rarity-positive.jsonl",
+    "negative": "tests/behavioral/categorical/database-query-class-rarity-negative.jsonl",
+    "positive_case": "database-query-class-rarity-behavioral-positive",
+    "negative_case": "database-query-class-rarity-behavioral-negative",
+    "expected": [
+      {
+        "signal": "categorical_novelty",
+        "feature": "schema_change"
+      },
+      {
+        "signal": "categorical_rarity",
+        "feature": "infrequent_reviewed_activity"
+      }
+    ]
+  },
+  {
+    "detector_id": "kubernetes-api-action-class-shift-behavioral",
+    "detector": "behavioral/detectors/containers/kubernetes_api_action_class_shift/detector.yaml",
+    "training": "tests/behavioral/categorical/kubernetes-api-action-class-shift-training.jsonl",
+    "positive": "tests/behavioral/categorical/kubernetes-api-action-class-shift-positive.jsonl",
+    "negative": "tests/behavioral/categorical/kubernetes-api-action-class-shift-negative.jsonl",
+    "positive_case": "kubernetes-api-action-class-shift-behavioral-positive",
+    "negative_case": "kubernetes-api-action-class-shift-behavioral-negative",
+    "expected": [
+      {
+        "signal": "categorical_distribution_shift",
+        "distance": 0.9
+      }
+    ]
+  },
+  {
+    "detector_id": "data-access-class-rarity-behavioral",
+    "detector": "behavioral/detectors/data/data_access_class_rarity/detector.yaml",
+    "training": "tests/behavioral/categorical/data-access-class-rarity-training.jsonl",
+    "positive": "tests/behavioral/categorical/data-access-class-rarity-positive.jsonl",
+    "negative": "tests/behavioral/categorical/data-access-class-rarity-negative.jsonl",
+    "positive_case": "data-access-class-rarity-behavioral-positive",
+    "negative_case": "data-access-class-rarity-behavioral-negative",
+    "expected": [
+      {
+        "signal": "categorical_novelty",
+        "feature": "restricted_export"
+      },
+      {
+        "signal": "categorical_rarity",
+        "feature": "infrequent_reviewed_activity"
+      }
+    ]
+  },
+  {
+    "detector_id": "pipeline-action-class-shift-behavioral",
+    "detector": "behavioral/detectors/devsecops/pipeline_action_class_shift/detector.yaml",
+    "training": "tests/behavioral/categorical/pipeline-action-class-shift-training.jsonl",
+    "positive": "tests/behavioral/categorical/pipeline-action-class-shift-positive.jsonl",
+    "negative": "tests/behavioral/categorical/pipeline-action-class-shift-negative.jsonl",
+    "positive_case": "pipeline-action-class-shift-behavioral-positive",
+    "negative_case": "pipeline-action-class-shift-behavioral-negative",
+    "expected": [
+      {
+        "signal": "categorical_distribution_shift",
+        "distance": 0.9
+      }
+    ]
+  }
+]

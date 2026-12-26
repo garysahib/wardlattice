@@ -867,3 +867,291 @@ detections:
       splunk: {status: not-tested, evidence: "No target Splunk runtime evidence.", limitations: "Requires adopter-owned behavioral finding ingestion."}
     false_positive_guidance: "Approved agent capability changes, delegated tool grants, and maintenance; review agent owner, user intent, tool policy, and authorization context."
     review: {last_reviewed: "2026-12-25", next_review: "2027-03-25"}
+
+  - id: c327372d-2c38-5a28-b0cf-4f122a805fb8
+    type: behavioral
+    detector_id: dns-destination-class-rarity-behavioral
+    path: behavioral/detectors/network/dns_destination_class_rarity/detector.yaml
+    domain: network
+    platform: dns
+    behavior: dns_destination_class_rarity
+    owner: Detection Engineering
+    lifecycle: experimental
+    maturity: initial
+    hypothesis: A workload has unusually rare or previously unseen activity in a mature historical baseline.
+    telemetry:
+      event_families: &id001
+      - behavioral_categorical_activity
+      required_fields: &id002
+      - '@timestamp'
+      - event.id
+      - behavior.domain
+      - behavior.entity.id
+      - behavior.entity.type
+      - behavior.feature.name
+      - behavior.feature.type
+      source_requirements: Collect comparable DNS query telemetry with stable workload identity and a reviewed destination classifier.
+        Exclude raw query names.
+      normalized_contracts:
+      - Wardlattice typed categorical activity
+    attack:
+      techniques: []
+    testing:
+      positive:
+      - dns-destination-class-rarity-behavioral-positive
+      negative:
+      - dns-destination-class-rarity-behavioral-negative
+      evidence_level: synthetic
+      gaps: Validate source coverage, classifier semantics, thresholds, privacy and false positives with representative telemetry.
+    backends:
+      elastic:
+        status: not-tested
+        evidence: Synthetic offline replay only.
+        limitations: Requires adopter-owned finding ingestion and runtime validation.
+      splunk:
+        status: not-tested
+        evidence: Synthetic offline replay only.
+        limitations: Requires adopter-owned finding ingestion and runtime validation.
+    false_positive_guidance: Check resolver or egress policy changes, approved vendors and new workload dependencies.
+    review:
+      last_reviewed: '2026-12-26'
+      next_review: '2027-03-26'
+  - id: b49c1386-3618-519f-85a1-3ebca0d65d61
+    type: behavioral
+    detector_id: gateway-route-class-shift-behavioral
+    path: behavioral/detectors/edge/gateway_route_class_shift/detector.yaml
+    domain: edge
+    platform: api-gateway
+    behavior: gateway_route_class_shift
+    owner: Detection Engineering
+    lifecycle: experimental
+    maturity: initial
+    hypothesis: A gateway service has a material change in the mix of activity classes compared to its mature historical baseline.
+    telemetry:
+      event_families: *id001
+      required_fields: *id002
+      source_requirements: Map matched gateway routes to reviewed categories per service. Preserve comparable coverage, deduplicate
+        retries and do not project URLs or query strings.
+      normalized_contracts:
+      - Wardlattice typed categorical activity
+    attack:
+      techniques: []
+    testing:
+      positive:
+      - gateway-route-class-shift-behavioral-positive
+      negative:
+      - gateway-route-class-shift-behavioral-negative
+      evidence_level: synthetic
+      gaps: Validate source coverage, classifier semantics, thresholds, privacy and false positives with representative telemetry.
+    backends:
+      elastic:
+        status: not-tested
+        evidence: Synthetic offline replay only.
+        limitations: Requires adopter-owned finding ingestion and runtime validation.
+      splunk:
+        status: not-tested
+        evidence: Synthetic offline replay only.
+        limitations: Requires adopter-owned finding ingestion and runtime validation.
+    false_positive_guidance: Check route configuration, client releases, planned traffic shifts and management migrations.
+    review:
+      last_reviewed: '2026-12-26'
+      next_review: '2027-03-26'
+  - id: f5e57735-4461-5870-8d59-5648bf6ba079
+    type: behavioral
+    detector_id: service-action-class-rarity-behavioral
+    path: behavioral/detectors/application/service_action_class_rarity/detector.yaml
+    domain: application
+    platform: service-runtime
+    behavior: service_action_class_rarity
+    owner: Detection Engineering
+    lifecycle: experimental
+    maturity: initial
+    hypothesis: A service identity has unusually rare or previously unseen activity in a mature historical baseline.
+    telemetry:
+      event_families: *id001
+      required_fields: *id002
+      source_requirements: Use authoritative application audit actions and stable calling service identity. Map actions to a
+        bounded dictionary without request bodies.
+      normalized_contracts:
+      - Wardlattice typed categorical activity
+    attack:
+      techniques: []
+    testing:
+      positive:
+      - service-action-class-rarity-behavioral-positive
+      negative:
+      - service-action-class-rarity-behavioral-negative
+      evidence_level: synthetic
+      gaps: Validate source coverage, classifier semantics, thresholds, privacy and false positives with representative telemetry.
+    backends:
+      elastic:
+        status: not-tested
+        evidence: Synthetic offline replay only.
+        limitations: Requires adopter-owned finding ingestion and runtime validation.
+      splunk:
+        status: not-tested
+        evidence: Synthetic offline replay only.
+        limitations: Requires adopter-owned finding ingestion and runtime validation.
+    false_positive_guidance: Check service deployments, scheduled exports, newly delegated permissions and operator changes.
+    review:
+      last_reviewed: '2026-12-26'
+      next_review: '2027-03-26'
+  - id: 7e4b95a4-9793-5e0e-b3a2-084ac7b97aab
+    type: behavioral
+    detector_id: database-query-class-rarity-behavioral
+    path: behavioral/detectors/database/database_query_class_rarity/detector.yaml
+    domain: database
+    behavior: database_query_class_rarity
+    owner: Detection Engineering
+    lifecycle: experimental
+    maturity: initial
+    hypothesis: A database principal has unusually rare or previously unseen activity in a mature historical baseline.
+    telemetry:
+      event_families: *id001
+      required_fields: *id002
+      source_requirements: Use comparable database audit coverage per principal and classify statements into reviewed categories.
+        Exclude raw SQL, parameters and object names.
+      normalized_contracts:
+      - Wardlattice typed categorical activity
+    attack:
+      techniques: []
+    testing:
+      positive:
+      - database-query-class-rarity-behavioral-positive
+      negative:
+      - database-query-class-rarity-behavioral-negative
+      evidence_level: synthetic
+      gaps: Validate source coverage, classifier semantics, thresholds, privacy and false positives with representative telemetry.
+    backends:
+      elastic:
+        status: not-tested
+        evidence: Synthetic offline replay only.
+        limitations: Requires adopter-owned finding ingestion and runtime validation.
+      splunk:
+        status: not-tested
+        evidence: Synthetic offline replay only.
+        limitations: Requires adopter-owned finding ingestion and runtime validation.
+    false_positive_guidance: Check migrations, scheduled administration and previously approved schema work.
+    review:
+      last_reviewed: '2026-12-26'
+      next_review: '2027-03-26'
+  - id: d5dd9b3c-78aa-5aff-a477-469d77e16df7
+    type: behavioral
+    detector_id: kubernetes-api-action-class-shift-behavioral
+    path: behavioral/detectors/containers/kubernetes_api_action_class_shift/detector.yaml
+    domain: containers
+    platform: kubernetes
+    behavior: kubernetes_api_action_class_shift
+    owner: Detection Engineering
+    lifecycle: experimental
+    maturity: initial
+    hypothesis: A workload identity has a material change in the mix of activity classes compared to its mature historical baseline.
+    telemetry:
+      event_families: *id001
+      required_fields: *id002
+      source_requirements: Use Kubernetes API audit with stable cluster-scoped workload identities. Map verified verbs and resource
+        kinds to action classes. Exclude request objects.
+      normalized_contracts:
+      - Wardlattice typed categorical activity
+    attack:
+      techniques: []
+    testing:
+      positive:
+      - kubernetes-api-action-class-shift-behavioral-positive
+      negative:
+      - kubernetes-api-action-class-shift-behavioral-negative
+      evidence_level: synthetic
+      gaps: Validate source coverage, classifier semantics, thresholds, privacy and false positives with representative telemetry.
+    backends:
+      elastic:
+        status: not-tested
+        evidence: Synthetic offline replay only.
+        limitations: Requires adopter-owned finding ingestion and runtime validation.
+      splunk:
+        status: not-tested
+        evidence: Synthetic offline replay only.
+        limitations: Requires adopter-owned finding ingestion and runtime validation.
+    false_positive_guidance: Check controller upgrades, GitOps syncs, cluster maintenance and service account changes.
+    review:
+      last_reviewed: '2026-12-26'
+      next_review: '2027-03-26'
+  - id: 1d815f31-31f4-5cf0-b1f5-c2d477141c52
+    type: behavioral
+    detector_id: data-access-class-rarity-behavioral
+    path: behavioral/detectors/data/data_access_class_rarity/detector.yaml
+    domain: data
+    platform: access
+    behavior: data_access_class_rarity
+    owner: Detection Engineering
+    lifecycle: experimental
+    maturity: initial
+    hypothesis: A data principal has unusually rare or previously unseen activity in a mature historical baseline.
+    telemetry:
+      event_families: *id001
+      required_fields: *id002
+      source_requirements: Use authoritative data access audit and an independently reviewed classification map. Project stable
+        pseudonymous principal IDs and access categories.
+      normalized_contracts:
+      - Wardlattice typed categorical activity
+    attack:
+      techniques: []
+    testing:
+      positive:
+      - data-access-class-rarity-behavioral-positive
+      negative:
+      - data-access-class-rarity-behavioral-negative
+      evidence_level: synthetic
+      gaps: Validate source coverage, classifier semantics, thresholds, privacy and false positives with representative telemetry.
+    backends:
+      elastic:
+        status: not-tested
+        evidence: Synthetic offline replay only.
+        limitations: Requires adopter-owned finding ingestion and runtime validation.
+      splunk:
+        status: not-tested
+        evidence: Synthetic offline replay only.
+        limitations: Requires adopter-owned finding ingestion and runtime validation.
+    false_positive_guidance: Check approved sharing, data migration, backup and export jobs.
+    review:
+      last_reviewed: '2026-12-26'
+      next_review: '2027-03-26'
+  - id: 83476016-d83e-5b71-a45c-90eb9d7835e7
+    type: behavioral
+    detector_id: pipeline-action-class-shift-behavioral
+    path: behavioral/detectors/devsecops/pipeline_action_class_shift/detector.yaml
+    domain: devsecops
+    platform: ci-cd
+    behavior: pipeline_action_class_shift
+    owner: Detection Engineering
+    lifecycle: experimental
+    maturity: initial
+    hypothesis: A pipeline identity has a material change in the mix of activity classes compared to its mature historical baseline.
+    telemetry:
+      event_families: *id001
+      required_fields: *id002
+      source_requirements: Map CI audit actions into stable categories for each pipeline identity. Exclude script content, environment
+        variables and artifact identifiers.
+      normalized_contracts:
+      - Wardlattice typed categorical activity
+    attack:
+      techniques: []
+    testing:
+      positive:
+      - pipeline-action-class-shift-behavioral-positive
+      negative:
+      - pipeline-action-class-shift-behavioral-negative
+      evidence_level: synthetic
+      gaps: Validate source coverage, classifier semantics, thresholds, privacy and false positives with representative telemetry.
+    backends:
+      elastic:
+        status: not-tested
+        evidence: Synthetic offline replay only.
+        limitations: Requires adopter-owned finding ingestion and runtime validation.
+      splunk:
+        status: not-tested
+        evidence: Synthetic offline replay only.
+        limitations: Requires adopter-owned finding ingestion and runtime validation.
+    false_positive_guidance: Check release schedules, pipeline template changes, cache behavior and build migrations.
+    review:
+      last_reviewed: '2026-12-26'
+      next_review: '2027-03-26'
