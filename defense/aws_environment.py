@@ -9,10 +9,11 @@ from defense.discovery import require, asset_id, reconcile
 from defense.engine import ContractError, digest
 from defense.inventory_adapters import identifier
 
-EC2_PREFIX = {"vpc": "vpc", "subnet": "subnet", "route_table": "rtb", "security_group": "sg"}
+EC2_PREFIX = {"vpc": "vpc", "subnet": "subnet", "route_table": "rtb", "security_group": "sg", "internet_gateway": "igw"}
 ACK = {"vpc": ("ec2.services.k8s.aws", "v1alpha1", "vpcs", "VPC"),
        "subnet": ("ec2.services.k8s.aws", "v1alpha1", "subnets", "Subnet"),
        "security_group": ("ec2.services.k8s.aws", "v1alpha1", "securitygroups", "SecurityGroup"),
+       "internet_gateway": ("ec2.services.k8s.aws", "v1alpha1", "internetgateways", "InternetGateway"),
        "route_table": ("ec2.services.k8s.aws", "v1alpha1", "routetables", "RouteTable"),
        "bucket": ("s3.services.k8s.aws", "v1alpha1", "buckets", "Bucket")}
 PAB = {"blockPublicACLs": "BlockPublicAcls", "ignorePublicACLs": "IgnorePublicAcls",
@@ -58,6 +59,7 @@ def _aws_page(clients, scope, kind, token):
             kwargs["NextToken"] = token
         method, field = {"vpc": ("describe_vpcs", "Vpcs"), "subnet": ("describe_subnets", "Subnets"),
                          "security_group": ("describe_security_groups", "SecurityGroups"),
+                         "internet_gateway": ("describe_internet_gateways", "InternetGateways"),
                          "route_table": ("describe_route_tables", "RouteTables")}[kind]
         result = object_value(getattr(clients["ec2"], method)(**kwargs))
         return result.get(field), result.get("NextToken")
@@ -124,6 +126,21 @@ def _direct_item(clients, scope, kind, item, secret=None):
                 and entry["IpProtocol"] for entry in permissions), "invalid_security_group_permissions")
             data[direction + "_permission_count"] = len(permissions)
             data[direction + "_permission_fingerprint"] = _permission_fingerprint(secret, scope, key, direction, permissions)
+    elif kind == "internet_gateway":
+        require(item.get("OwnerId") == scope["account_id"], "internet_gateway_owner_mismatch")
+        key = _identity(scope, kind, item.get("InternetGatewayId"))
+        attachments = item.get("Attachments")
+        require(isinstance(attachments, list) and len(attachments) <= 1,
+                "invalid_internet_gateway_attachments")
+        if attachments:
+            attachment = object_value(attachments[0])
+            parent = _identity(scope, "vpc", attachment.get("VpcId"))
+            state = attachment.get("State")
+            require(state in ("available", "attached", "attaching", "detaching", "detached"),
+                    "invalid_internet_gateway_attachment_state")
+            data = {"vpc_id": parent["native_id"], "attachment_state": state}
+        else:
+            data = {"vpc_id": None, "attachment_state": "detached"}
     elif kind == "route_table":
         require(item.get("OwnerId") == scope["account_id"], "route_table_owner_mismatch")
         key = _identity(scope, kind, item.get("RouteTableId"))
@@ -209,6 +226,16 @@ def _controller(item, scope, kind, key):
         record.update(vpc_id=parent, map_public_ip_on_launch=desired)
         if native and metadata.get("arn") and owner and region:
             require(metadata["arn"] == f"arn:aws:ec2:{region}:{owner}:subnet/{native}", "ack_subnet_arn_mismatch")
+    elif kind == "internet_gateway":
+        native = status.get("internetGatewayID")
+        require(status.get("ownerID") in (None, scope["account_id"]), "ack_internet_gateway_owner_mismatch")
+        parent = spec.get("vpc")
+        if parent is not None:
+            _identity(scope, "vpc", parent)
+        record["vpc_id"] = parent
+        if native and metadata.get("arn") and owner and region:
+            require(metadata["arn"] == f"arn:aws:ec2:{region}:{owner}:internet-gateway/{native}",
+                    "ack_internet_gateway_arn_mismatch")
     elif kind in ("route_table", "security_group"):
         resource, id_field = ("route-table", "routeTableID") if kind == "route_table" else ("security-group", "id")
         native = status.get(id_field)
@@ -257,6 +284,13 @@ def compare_signals(controllers, cloud):
                     unresolved.append(field)
                 elif cr[field] != observation[field]:
                     differences.append(field)
+        elif cr["resource_kind"] == "internet_gateway":
+            if cr["vpc_id"] is None:
+                unresolved.append("vpc_id")
+            elif observation["attachment_state"] not in ("available", "attached", "detached"):
+                unresolved.append("attachment_transition")
+            elif observation["attachment_state"] == "detached" or cr["vpc_id"] != observation["vpc_id"]:
+                differences.append("vpc_id")
         elif cr["resource_kind"] in ("route_table", "security_group"):
             if cr["vpc_id"] is None:
                 unresolved.append("vpc_id")
@@ -316,7 +350,7 @@ def observe(config, path, key, kube=None, aws=None, kinds=("vpc", "bucket"), clo
     if profile is not None:
         require(aws is not None, "aws_profile_requires_direct")
         _bundle(scope, profile, {}, kinds, clock())
-    if kube is not None:
+    if kube is not None or (aws is not None and "security_group" in kinds):
         fingerprint(key, None)
     at = clock()
     streams, reports = {}, {}

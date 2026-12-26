@@ -74,6 +74,20 @@
       ],
       "relationship_kinds": [],
       "relationship_targets": []
+    },
+    {
+      "source_id": "aws-direct-internet_gateway",
+      "source_kind": "cloud_control_plane",
+      "independence_group": "aws-control-plane",
+      "max_age_seconds": 900,
+      "expected_slices": [
+        {
+          "namespace": "aws.000000000000.us-west-2",
+          "kind": "network_resource"
+        }
+      ],
+      "relationship_kinds": [],
+      "relationship_targets": []
     }
   ]
 }

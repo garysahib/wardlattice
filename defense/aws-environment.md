@@ -1,6 +1,6 @@
 # AWS environment signals from ACK and AWS APIs
 
-Wardlattice can poll AWS Controllers for Kubernetes (ACK), AWS APIs, or both in one run. This experimental connector covers VPCs, opt-in subnets and general-purpose S3 buckets. Use the [EC2 instance collector](live-inventory.md) for EC2 compute inventory. Plan and deployment changes are described in [Argo CD and Terraform](deployment-changes.md).
+Wardlattice can poll AWS Controllers for Kubernetes (ACK), AWS APIs, or both in one run. This experimental connector covers VPCs, general-purpose S3 buckets, and opt-in subnets, route tables, security groups and internet gateways. Use the [EC2 instance collector](live-inventory.md) for EC2 compute inventory. Plan and deployment changes are described in [Argo CD and Terraform](deployment-changes.md).
 
 ## Scope and credentials
 
@@ -47,4 +47,9 @@ Opt in with `--kind route_table`. Requires EC2 DescribeRouteTables and/or namesp
 
 Opt in with `--kind security_group`. Direct collection needs `ec2:DescribeSecurityGroups` and uses the existing account and region checks. ACK collection needs permission to list namespaced `securitygroups.ec2.services.k8s.aws` (v1alpha1). Compare only the explicit desired VPC ID against the observed parent for an exact group identity. An unresolved VPC reference remains unknown.
 
-Direct observations count ingress and egress permission entries without storing rule bodies. Counts can stay unchanged when peers or ports change. They establish neither rule equivalence nor reachability. Missing permission lists yield unknown coverage.
+Direct observations count ingress and egress permission entries and retain scoped HMAC fingerprints of reported rule fields without storing rule bodies. For AWS-only security group collection, set WARDLATTICE_FINGERPRINT_KEY to a stable random secret of at least 32 bytes, just as for ACK. Key rotation or introducing fingerprints into an existing ledger can generate a one-time change. Fingerprints establish neither semantic rule equivalence nor reachability. Missing or malformed permission lists yield unknown coverage.
+
+
+## Internet gateway discovery (experimental)
+
+Opt in with `--kind internet_gateway`. Direct collection requires `ec2:DescribeInternetGateways`; ACK requires namespaced list on `internetgateways.ec2.services.k8s.aws`. Direct evidence records the scoped gateway identity, VPC ID and observed attachment state. Empty attachments indicate a detached gateway, while malformed or missing attachment lists invalidate that snapshot. Compare the explicit ACK `spec.vpc` to the observed VPC only when attachment state is stable. Unresolved references and attaching/detaching states require review. An attached internet gateway alone establishes neither public exposure nor reachability. Live SDK and ACK compatibility remain unverified.
