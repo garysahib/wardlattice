@@ -1,6 +1,6 @@
 # AWS environment signals from ACK and AWS APIs
 
-Wardlattice can poll AWS Controllers for Kubernetes (ACK), AWS APIs, or both in one run. This experimental connector covers VPCs, general-purpose S3 buckets, and opt-in subnets, route tables, security groups, internet gateways, NAT gateways, ELBv2 load balancers and RDS DB instances. Use the [EC2 instance collector](live-inventory.md) for EC2 compute inventory. Plan and deployment changes are described in [Argo CD and Terraform](deployment-changes.md).
+Wardlattice can poll AWS Controllers for Kubernetes (ACK), AWS APIs, or both in one run. This experimental connector covers VPCs, general-purpose S3 buckets, and opt-in subnets, route tables, security groups, internet gateways, NAT gateways, ELBv2 load balancers, RDS DB instances and Lambda functions. Use the [EC2 instance collector](live-inventory.md) for EC2 compute inventory. Plan and deployment changes are described in [Argo CD and Terraform](deployment-changes.md).
 
 ## Scope and credentials
 
@@ -68,3 +68,8 @@ Opt in with `--kind load_balancer`. Direct collection requires `elasticloadbalan
 ## RDS DB instance discovery (experimental)
 
 Opt in with `--kind rds_instance`. Direct collection requires `rds:DescribeDBInstances`, and ACK requires namespaced list on `dbinstances.rds.services.k8s.aws`. Validate account and region using the instance ARN, and bind database identity to the immutable DB instance resource ID. The source retains the reported instance identifier, engine, VPC, security group IDs, availability category and explicit public-accessibility, encryption, Multi-AZ and deletion-protection flags. ACK comparisons use explicit desired fields and reported VPC; pending or incomplete identities and unresolved security-group references are not treated as matches. Endpoint hostnames, credentials, connection strings, tags and arbitrary status details are omitted. Reported settings alone establish neither actual exposure nor control effectiveness. DB clusters, proxies, snapshots and engine-level telemetry are outside this increment. See [AWS DescribeDBInstances](https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_DescribeDBInstances.html). Live SDK and ACK compatibility remain unverified.
+
+
+## Lambda function discovery (experimental)
+
+Opt in with `--kind lambda_function`. Direct collection requires `lambda:ListFunctions`, and ACK requires namespaced list on `functions.lambda.services.k8s.aws`. The function ARN must match the configured account and region and identify the unpublished function; published versions and aliases are excluded. The source retains reported runtime, package type, architecture, execution role ARN, and VPC, subnet and security group identifiers. ACK comparisons use explicit desired settings and leave references unresolved. The AWS list response does not establish deployment health or execution status. Environment variables, code locations, descriptions, layer references, tags and credentials are not retained. No function invocation, role assumption, code download or policy evaluation occurs. See [AWS ListFunctions](https://docs.aws.amazon.com/lambda/latest/api/API_ListFunctions.html). Live SDK and ACK compatibility remain unverified.

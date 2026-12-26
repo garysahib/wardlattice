@@ -18,6 +18,7 @@ ACK = {"vpc": ("ec2.services.k8s.aws", "v1alpha1", "vpcs", "VPC"),
        "nat_gateway": ("ec2.services.k8s.aws", "v1alpha1", "natgateways", "NATGateway"),
        "load_balancer": ("elbv2.services.k8s.aws", "v1alpha1", "loadbalancers", "LoadBalancer"),
        "rds_instance": ("rds.services.k8s.aws", "v1alpha1", "dbinstances", "DBInstance"),
+       "lambda_function": ("lambda.services.k8s.aws", "v1alpha1", "functions", "Function"),
        "route_table": ("ec2.services.k8s.aws", "v1alpha1", "routetables", "RouteTable"),
        "bucket": ("s3.services.k8s.aws", "v1alpha1", "buckets", "Bucket")}
 PAB = {"blockPublicACLs": "BlockPublicAcls", "ignorePublicACLs": "IgnorePublicAcls",
@@ -39,7 +40,7 @@ def aws_clients(scope, profile=None):
     from botocore.config import Config
     session = boto3.Session(profile_name=profile, region_name=scope["region"])
     settings = Config(connect_timeout=5, read_timeout=20, retries={"mode": "standard", "max_attempts": 2})
-    return {service: session.client(service, config=settings) for service in ("sts", "ec2", "s3", "elbv2", "rds")}
+    return {service: session.client(service, config=settings) for service in ("sts", "ec2", "s3", "elbv2", "rds", "lambda")}
 
 
 def _asset_kind(kind):
@@ -47,6 +48,8 @@ def _asset_kind(kind):
         return "network_resource"
     if kind == "rds_instance":
         return "database"
+    if kind == "lambda_function":
+        return "cloud_compute"
     return "storage"
 
 
@@ -56,6 +59,9 @@ def _identity(scope, kind, native):
         require(isinstance(native, str) and re.fullmatch(re.escape(arn_prefix) +
                 r"(app|net|gwy)/[A-Za-z0-9-]{1,32}/[0-9a-f]{16}", native), "invalid_load_balancer_arn")
         pattern = re.escape(native)
+    elif kind == "lambda_function":
+        arn_prefix = f"arn:aws:lambda:{scope['region']}:{scope['account_id']}:function:"
+        pattern = re.escape(arn_prefix) + r"[A-Za-z0-9_-]{1,64}"
     elif kind == "rds_instance":
         pattern = r"db-[A-Za-z0-9]{8,64}"
     else:
@@ -73,6 +79,12 @@ def _flags(values, direct=False):
 
 
 def _aws_page(clients, scope, kind, token):
+    if kind == "lambda_function":
+        kwargs = {"MaxItems": 50}
+        if token:
+            kwargs["Marker"] = token
+        result = object_value(clients["lambda"].list_functions(**kwargs))
+        return result.get("Functions"), result.get("NextMarker")
     if kind == "rds_instance":
         kwargs = {"MaxRecords": 100}
         if token:
@@ -159,7 +171,7 @@ def _nat_settings(scope, values, direct=False):
 def _network_ids(scope, resource, values):
     if values is None:
         return None
-    require(isinstance(values, list) and len(values) <= MAX_ITEMS, "invalid_load_balancer_network_list")
+    require(isinstance(values, list) and len(values) <= MAX_ITEMS, "invalid_aws_network_list")
     return sorted({_identity(scope, resource, value)["native_id"] for value in values})
 
 
@@ -225,6 +237,45 @@ def _rds_settings(scope, values, direct=False):
     return data
 
 
+def _lambda_settings(scope, values, direct=False):
+    data = {}
+    for name, aws_field, ack_field, pattern in (
+        ("function_name", "FunctionName", "name", r"[A-Za-z0-9_-]{1,64}"),
+        ("runtime", "Runtime", "runtime", r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"),
+    ):
+        value = values.get(aws_field if direct else ack_field)
+        require(value is None or isinstance(value, str) and re.fullmatch(pattern, value),
+                "invalid_lambda_setting")
+        data[name] = value
+    package_type = values.get("PackageType" if direct else "packageType")
+    require(package_type in (None, "Zip", "Image"), "invalid_lambda_package_type")
+    data["package_type"] = package_type
+    arch = values.get("Architectures" if direct else "architectures")
+    require(arch is None or isinstance(arch, list) and len(arch) == 1 and arch[0] in ("x86_64", "arm64"),
+            "invalid_lambda_architecture")
+    data["architectures"] = arch
+    role = values.get("Role" if direct else "role")
+    if not direct and values.get("roleRef"):
+        role = None
+    role_prefix = f"arn:aws:iam::{scope['account_id']}:role/"
+    require(role is None or isinstance(role, str) and re.fullmatch(re.escape(role_prefix) +
+            r"[A-Za-z0-9+=,.@_/-]{1,512}", role), "invalid_lambda_role_arn")
+    data["execution_role_arn"] = role
+    vpc = object_value(values.get("VpcConfig" if direct else "vpcConfig", {}))
+    if direct:
+        parent = vpc.get("VpcId")
+        data["vpc_id"] = None if parent in (None, "") else _identity(scope, "vpc", parent)["native_id"]
+        data["vpc_attachment"] = "unknown" if parent is None else ("configured" if parent else "not_configured")
+        subnets = vpc.get("SubnetIds")
+        groups = vpc.get("SecurityGroupIds")
+    else:
+        subnets = vpc.get("subnetIDs") if not vpc.get("subnetRefs") else None
+        groups = vpc.get("securityGroupIDs") if not vpc.get("securityGroupRefs") else None
+    data["subnet_ids"] = _network_ids(scope, "subnet", subnets)
+    data["security_group_ids"] = _network_ids(scope, "security_group", groups)
+    return data
+
+
 def _direct_item(clients, scope, kind, item, secret=None):
     object_value(item)
     if kind == "vpc":
@@ -252,6 +303,11 @@ def _direct_item(clients, scope, kind, item, secret=None):
                 and entry["IpProtocol"] for entry in permissions), "invalid_security_group_permissions")
             data[direction + "_permission_count"] = len(permissions)
             data[direction + "_permission_fingerprint"] = _permission_fingerprint(secret, scope, key, direction, permissions)
+    elif kind == "lambda_function":
+        key = _identity(scope, kind, item.get("FunctionArn"))
+        data = _lambda_settings(scope, item, direct=True)
+        require(data["function_name"] == key["native_id"].rsplit(":", 1)[1] and
+                item.get("Version") in (None, "$LATEST"), "lambda_function_identity_mismatch")
     elif kind == "rds_instance":
         arn_name = _rds_arn_name(scope, item.get("DBInstanceArn"))
         key = _identity(scope, kind, item.get("DbiResourceId"))
@@ -317,7 +373,7 @@ def _direct_item(clients, scope, kind, item, secret=None):
 
 
 def direct_snapshot(clients, scope, kind, secret=None):
-    service = {"load_balancer": "elbv2", "rds_instance": "rds"}.get(kind, "ec2" if kind in EC2_PREFIX else "s3")
+    service = {"load_balancer": "elbv2", "rds_instance": "rds", "lambda_function": "lambda"}.get(kind, "ec2" if kind in EC2_PREFIX else "s3")
 
     def verify():
         identity = clients["sts"].get_caller_identity()
@@ -382,6 +438,9 @@ def _controller(item, scope, kind, key):
         record.update(vpc_id=parent, map_public_ip_on_launch=desired)
         if native and metadata.get("arn") and owner and region:
             require(metadata["arn"] == f"arn:aws:ec2:{region}:{owner}:subnet/{native}", "ack_subnet_arn_mismatch")
+    elif kind == "lambda_function":
+        native = metadata.get("arn")
+        record.update(_lambda_settings(scope, spec))
     elif kind == "rds_instance":
         native = status.get("dbiResourceID")
         arn = metadata.get("arn")
@@ -459,6 +518,13 @@ def compare_signals(controllers, cloud):
         elif cr["resource_kind"] == "subnet":
             for field in ("vpc_id", "map_public_ip_on_launch"):
                 if cr[field] is None:
+                    unresolved.append(field)
+                elif cr[field] != observation[field]:
+                    differences.append(field)
+        elif cr["resource_kind"] == "lambda_function":
+            for field in ("function_name", "runtime", "package_type", "architectures", "execution_role_arn",
+                          "subnet_ids", "security_group_ids"):
+                if cr[field] is None or observation[field] is None:
                     unresolved.append(field)
                 elif cr[field] != observation[field]:
                     differences.append(field)

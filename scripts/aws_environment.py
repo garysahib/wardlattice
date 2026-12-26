@@ -22,7 +22,7 @@ def main():
     p.add_argument("--discovery-profile", type=Path)
     p.add_argument("--profile")
     p.add_argument("--kube-context")
-    p.add_argument("--kind", choices=["vpc", "bucket", "subnet", "route_table", "security_group", "internet_gateway", "nat_gateway", "load_balancer", "rds_instance"], action="append")
+    p.add_argument("--kind", choices=["vpc", "bucket", "subnet", "route_table", "security_group", "internet_gateway", "nat_gateway", "load_balancer", "rds_instance", "lambda_function"], action="append")
     a = p.parse_args()
     if a.discovery_profile and not a.aws:
         p.error("--discovery-profile requires --aws")

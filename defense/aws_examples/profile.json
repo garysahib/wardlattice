@@ -130,6 +130,20 @@
       ],
       "relationship_kinds": [],
       "relationship_targets": []
+    },
+    {
+      "source_id": "aws-direct-lambda_function",
+      "source_kind": "cloud_control_plane",
+      "independence_group": "aws-control-plane",
+      "max_age_seconds": 900,
+      "expected_slices": [
+        {
+          "namespace": "aws.000000000000.us-west-2",
+          "kind": "cloud_compute"
+        }
+      ],
+      "relationship_kinds": [],
+      "relationship_targets": []
     }
   ]
 }
