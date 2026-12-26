@@ -6,7 +6,7 @@ from urllib.parse import unquote
 from defense.change_monitor import ChangeFeed, MAX_ITEMS
 from defense.collection_runtime import utc_now
 from defense.deployment_changes import checked_scope, custom_snapshot, object_value, fingerprint
-from defense.discovery import require, asset_id, reconcile
+from defense.discovery import require, asset_id, reconcile, MAX_RELATIONSHIPS
 from defense.engine import ContractError, digest
 from defense.inventory_adapters import identifier
 
@@ -705,19 +705,61 @@ def compare_signals(controllers, cloud):
     return results
 
 
+def _aws_relationships(scope, source, rows, streams, remaining):
+    """Join only exact, co-observed direct identities permitted by the profile."""
+    allowed_kinds = set(source["relationship_kinds"])
+    allowed_targets = {(target["namespace"], target["kind"]) for target in source["relationship_targets"]}
+    links = []
+    role_by_arn = {}
+    for row in streams.get("aws_iam_role", {}).values():
+        role_by_arn.setdefault(row["role_arn"], []).append(row["asset"])
+
+    def add(origin, target, kind):
+        if kind not in allowed_kinds or (target["namespace"], target["kind"]) not in allowed_targets:
+            return
+        require(len(links) < remaining, "too_many_discovery_relationships")
+        links.append({"from": origin, "to": target, "kind": kind})
+
+    for row in rows.values():
+        # Attachment and configuration references indicate dependency, not traffic paths.
+        targets = []
+        if row.get("vpc_id") and (row["resource_kind"] != "internet_gateway" or
+                                  row.get("attachment_state") in ("available", "attached")):
+            targets.append(("vpc", row["vpc_id"]))
+        if row.get("subnet_id"):
+            targets.append(("subnet", row["subnet_id"]))
+        targets.extend(("subnet", value) for value in row.get("subnet_ids") or [])
+        targets.extend(("security_group", value) for value in row.get("security_group_ids") or [])
+        for resource, native in sorted(set(targets)):
+            target = _identity(scope, resource, native)
+            if asset_id(target) in streams.get("aws_" + resource, {}):
+                add(row["asset"], target, "depends_on")
+        if row["resource_kind"] == "lambda_function":
+            matches = role_by_arn.get(row.get("execution_role_arn"), [])
+            if len(matches) == 1:
+                add(row["asset"], matches[0], "authenticates_as")
+    return sorted(links, key=lambda link: (asset_id(link["from"]), asset_id(link["to"]), link["kind"]))
+
+
 def _bundle(scope, profile, streams, kinds, at):
     """Project direct observations into the existing discovery graph contract."""
     tenant = scope["tenant_id"]
     require(profile["tenant_id"] == tenant, "aws_profile_scope_mismatch")
     batches = []
+    remaining = MAX_RELATIONSHIPS
     for kind in kinds:
         stream = "aws_" + kind
         source = "aws-direct-" + kind
-        require(any(s["source_id"] == source and s["source_kind"] == "cloud_control_plane"
-                    for s in profile["sources"]), "aws_source_not_bound")
+        bound = next((s for s in profile["sources"] if s["source_id"] == source and
+                      s["source_kind"] == "cloud_control_plane"), None)
+        require(bound is not None, "aws_source_not_bound")
         sl = {"namespace": _namespace(scope, kind), "kind": _asset_kind(kind)}
         rows = streams.get(stream, {})
-        batch = digest([scope, stream, at, rows])
+        relationships = _aws_relationships(scope, bound, rows, streams, remaining)
+        remaining -= len(relationships)
+        batch = digest([scope, stream, at, rows, relationships])
+        for link in relationships:
+            link.update(observed_at=at, evidence_id="rel-" + digest([batch, link]))
         observations = []
         for aid, row in sorted(rows.items()):
             observations.append({"asset": row["asset"], "observed_at": at,
@@ -727,7 +769,7 @@ def _bundle(scope, profile, streams, kinds, at):
         batches.append({"batch_id": "batch-" + batch, "tenant_id": tenant, "source_id": source,
                         "slice": sl, "collected_at": at, "coverage": "complete" if stream in streams else "unknown",
                         "coverage_evidence_id": "coverage-" + batch, "asset_count": len(rows),
-                        "observations": observations, "relationship_count": 0, "relationships": []})
+                        "observations": observations, "relationship_count": len(relationships), "relationships": relationships})
     bundle = {"record_type": "discovery_bundle", "contract_version": "1.0",
               "tenant_id": tenant, "bundle_id": "aws-" + digest(batches), "batches": batches}
     reconcile(bundle, profile, at)

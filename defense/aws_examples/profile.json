@@ -44,8 +44,15 @@
           "kind": "network_resource"
         }
       ],
-      "relationship_kinds": [],
-      "relationship_targets": []
+      "relationship_kinds": [
+        "depends_on"
+      ],
+      "relationship_targets": [
+        {
+          "namespace": "aws.000000000000.us-west-2",
+          "kind": "network_resource"
+        }
+      ]
     },
     {
       "source_id": "aws-direct-route_table",
@@ -58,8 +65,15 @@
           "kind": "network_resource"
         }
       ],
-      "relationship_kinds": [],
-      "relationship_targets": []
+      "relationship_kinds": [
+        "depends_on"
+      ],
+      "relationship_targets": [
+        {
+          "namespace": "aws.000000000000.us-west-2",
+          "kind": "network_resource"
+        }
+      ]
     },
     {
       "source_id": "aws-direct-security_group",
@@ -72,8 +86,15 @@
           "kind": "network_resource"
         }
       ],
-      "relationship_kinds": [],
-      "relationship_targets": []
+      "relationship_kinds": [
+        "depends_on"
+      ],
+      "relationship_targets": [
+        {
+          "namespace": "aws.000000000000.us-west-2",
+          "kind": "network_resource"
+        }
+      ]
     },
     {
       "source_id": "aws-direct-internet_gateway",
@@ -86,8 +107,15 @@
           "kind": "network_resource"
         }
       ],
-      "relationship_kinds": [],
-      "relationship_targets": []
+      "relationship_kinds": [
+        "depends_on"
+      ],
+      "relationship_targets": [
+        {
+          "namespace": "aws.000000000000.us-west-2",
+          "kind": "network_resource"
+        }
+      ]
     },
     {
       "source_id": "aws-direct-nat_gateway",
@@ -100,8 +128,15 @@
           "kind": "network_resource"
         }
       ],
-      "relationship_kinds": [],
-      "relationship_targets": []
+      "relationship_kinds": [
+        "depends_on"
+      ],
+      "relationship_targets": [
+        {
+          "namespace": "aws.000000000000.us-west-2",
+          "kind": "network_resource"
+        }
+      ]
     },
     {
       "source_id": "aws-direct-load_balancer",
@@ -114,8 +149,15 @@
           "kind": "network_resource"
         }
       ],
-      "relationship_kinds": [],
-      "relationship_targets": []
+      "relationship_kinds": [
+        "depends_on"
+      ],
+      "relationship_targets": [
+        {
+          "namespace": "aws.000000000000.us-west-2",
+          "kind": "network_resource"
+        }
+      ]
     },
     {
       "source_id": "aws-direct-rds_instance",
@@ -128,8 +170,15 @@
           "kind": "database"
         }
       ],
-      "relationship_kinds": [],
-      "relationship_targets": []
+      "relationship_kinds": [
+        "depends_on"
+      ],
+      "relationship_targets": [
+        {
+          "namespace": "aws.000000000000.us-west-2",
+          "kind": "network_resource"
+        }
+      ]
     },
     {
       "source_id": "aws-direct-lambda_function",
@@ -142,8 +191,20 @@
           "kind": "cloud_compute"
         }
       ],
-      "relationship_kinds": [],
-      "relationship_targets": []
+      "relationship_kinds": [
+        "depends_on",
+        "authenticates_as"
+      ],
+      "relationship_targets": [
+        {
+          "namespace": "aws.000000000000.us-west-2",
+          "kind": "network_resource"
+        },
+        {
+          "namespace": "aws.000000000000.global",
+          "kind": "service_identity"
+        }
+      ]
     },
     {
       "source_id": "aws-direct-iam_role",
