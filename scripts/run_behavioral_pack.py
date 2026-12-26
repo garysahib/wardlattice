@@ -123,6 +123,6 @@ def load(path):
  return rows
 def main():
  sys.path.insert(0,str(ROOT))
- from behavioral.engine import main as unified_main
+ from scripts.behavioral_engine import main as unified_main
  return unified_main({"parent_child_novelty","identity_sequence","api_operation_burst","agent_tool_behavior"})
 if __name__=="__main__":raise SystemExit(main())

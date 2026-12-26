@@ -5,7 +5,7 @@ import json
 import tempfile
 import unittest
 
-from behavioral.engine import ROOT, MAX_EVENTS, load_detector, load_events, run, validate_detector
+from scripts.behavioral_engine import ROOT, MAX_EVENTS, load_detector, load_events, run, validate_detector
 from scripts.run_behavioral_detection import run_detector
 from scripts.run_behavioral_pack import RUNNERS
 

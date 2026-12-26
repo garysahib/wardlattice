@@ -156,7 +156,7 @@ def run_detector(detector: dict[str, Any], training: list[dict[str, Any]], evalu
 
 def main() -> int:
     sys.path.insert(0, str(ROOT))
-    from behavioral.engine import main as unified_main
+    from scripts.behavioral_engine import main as unified_main
     return unified_main({"command_frequency"})
 
 
