@@ -1,5 +1,6 @@
 """Compare namespaced ACK controller observations with scoped EC2 and S3 reads."""
 import re
+import json
 
 from defense.change_monitor import ChangeFeed, MAX_ITEMS
 from defense.collection_runtime import utc_now
@@ -67,7 +68,36 @@ def _aws_page(clients, scope, kind, token):
     return result.get("Buckets"), result.get("ContinuationToken")
 
 
-def _direct_item(clients, scope, kind, item):
+def _permission_fingerprint(secret, scope, asset, direction, permissions):
+    """Fingerprint reported permission semantics, excluding descriptive metadata."""
+    canonical = []
+    for entry in permissions:
+        rule = {"protocol": entry["IpProtocol"]}
+        for field in ("FromPort", "ToPort"):
+            value = entry.get(field)
+            require(value is None or type(value) is int, "invalid_security_group_port")
+            rule[field] = value
+        for field, fields in (
+            ("IpRanges", ("CidrIp",)),
+            ("Ipv6Ranges", ("CidrIpv6",)),
+            ("PrefixListIds", ("PrefixListId",)),
+            ("UserIdGroupPairs", ("GroupId", "GroupName", "UserId", "VpcId", "VpcPeeringConnectionId")),
+        ):
+            peers = entry.get(field, [])
+            require(isinstance(peers, list), "invalid_security_group_peers")
+            values = []
+            for peer in peers:
+                object_value(peer)
+                selected = {name: peer[name] for name in fields if name in peer}
+                require(selected and all(isinstance(v, str) and v for v in selected.values()),
+                        "invalid_security_group_peer")
+                values.append(json.dumps(selected, sort_keys=True))
+            rule[field] = sorted(set(values))
+        canonical.append(json.dumps(rule, sort_keys=True))
+    return fingerprint(secret, ["aws-security-group-v1", scope, asset, direction, sorted(set(canonical))])
+
+
+def _direct_item(clients, scope, kind, item, secret=None):
     object_value(item)
     if kind == "vpc":
         require(item.get("OwnerId") == scope["account_id"], "vpc_owner_mismatch")
@@ -93,6 +123,7 @@ def _direct_item(clients, scope, kind, item):
                 isinstance(entry, dict) and isinstance(entry.get("IpProtocol"), str)
                 and entry["IpProtocol"] for entry in permissions), "invalid_security_group_permissions")
             data[direction + "_permission_count"] = len(permissions)
+            data[direction + "_permission_fingerprint"] = _permission_fingerprint(secret, scope, key, direction, permissions)
     elif kind == "route_table":
         require(item.get("OwnerId") == scope["account_id"], "route_table_owner_mismatch")
         key = _identity(scope, kind, item.get("RouteTableId"))
@@ -112,7 +143,7 @@ def _direct_item(clients, scope, kind, item):
     return {"asset": key, "resource_kind": kind, "environment": scope["environment"], **data}
 
 
-def direct_snapshot(clients, scope, kind):
+def direct_snapshot(clients, scope, kind, secret=None):
     service = "ec2" if kind in EC2_PREFIX else "s3"
 
     def verify():
@@ -127,7 +158,7 @@ def direct_snapshot(clients, scope, kind):
         require(isinstance(rows, list) and len(rows) <= 100 and len(rows) + len(items) <= MAX_ITEMS,
                 "invalid_aws_inventory_page")
         for row in rows:
-            record = _direct_item(clients, scope, kind, row)
+            record = _direct_item(clients, scope, kind, row, secret)
             aid = asset_id(record["asset"])
             require(aid not in items, "duplicate_aws_resource")
             items[aid] = record
@@ -299,7 +330,7 @@ def observe(config, path, key, kube=None, aws=None, kinds=("vpc", "bucket"), clo
                 reports[controller] = {"status": "unavailable", "changes": 0}
         if aws is not None:
             try:
-                streams[direct] = direct_snapshot(aws, scope, kind)
+                streams[direct] = direct_snapshot(aws, scope, kind, key)
             except Exception:
                 reports[direct] = {"status": "unavailable", "changes": 0}
         if controller in streams and direct in streams:
