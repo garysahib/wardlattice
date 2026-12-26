@@ -246,3 +246,61 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(initial["ingress_permission_count"], current["ingress_permission_count"])
         self.assertNotEqual(initial["ingress_permission_fingerprint"], current["ingress_permission_fingerprint"])
         self.assertNotIn(b"192.0.2.0/24", self.db.read_bytes())
+
+    def test_internet_gateway_attachment_and_scope(self):
+        aws = AWS()
+        row = {"InternetGatewayId": "igw-aaaaaaaa", "OwnerId": OWNER,
+               "Attachments": [{"VpcId": VPC["VpcId"], "State": "available"}]}
+        aws.describe_internet_gateways = lambda **kwargs: {"InternetGateways": [row]}
+        item = cr("internet_gateway")
+        item["status"]["internetGatewayID"] = row["InternetGatewayId"]
+        item["spec"] = {"vpc": VPC["VpcId"]}
+        item["status"]["ackResourceMetadata"]["arn"] = f"arn:aws:ec2:{REGION}:{OWNER}:internet-gateway/igw-aaaaaaaa"
+        result = self.poll(aws, Kube([page(item)]), ("internet_gateway",), profile=PROFILE)
+        self.assertEqual(result["streams"]["aws_internet_gateway"]["status"], "collected")
+        self.assertEqual(self.read("comparison_internet_gateway")[0]["current"]["differing_fields"], [])
+        current = self.read("aws_internet_gateway")[0]["current"]
+        self.assertEqual(current["vpc_id"], VPC["VpcId"])
+        self.assertEqual(current["attachment_state"], "available")
+        row["Attachments"][0]["State"] = "detaching"
+        self.poll(aws, Kube([page(item)]), ("internet_gateway",), at=T2, profile=PROFILE)
+        self.assertIn("attachment_transition", self.read("comparison_internet_gateway")[-1]["current"]["unknown_or_review"])
+        row["Attachments"] = []
+        self.poll(aws, Kube([page(item)]), ("internet_gateway",), at=T3, profile=PROFILE)
+        self.assertEqual(self.read("comparison_internet_gateway")[-1]["current"]["differing_fields"], ["vpc_id"])
+
+    def test_internet_gateway_invalid_snapshot(self):
+        aws = AWS()
+        row = {"InternetGatewayId": "igw-aaaaaaaa", "OwnerId": OWNER,
+               "Attachments": [{"VpcId": VPC["VpcId"], "State": "available"}]}
+        aws.describe_internet_gateways = lambda **kwargs: {"InternetGateways": [row]}
+        self.poll(aws, kinds=("internet_gateway",), profile=PROFILE)
+        for change in ({"Attachments": None}, {"OwnerId": "111111111111"},
+                       {"Attachments": [{"VpcId": "subnet-aaaaaaaa", "State": "available"}]}):
+            aws.describe_internet_gateways = lambda **kwargs: {"InternetGateways": [{**row, **change}]}
+            result = self.poll(aws, kinds=("internet_gateway",), at=T2, profile=PROFILE)
+            self.assertEqual(result["streams"]["aws_internet_gateway"]["status"], "unavailable")
+            self.assertEqual(result["bundle"]["batches"][0]["coverage"], "unknown")
+        self.assertEqual(len(self.read("aws_internet_gateway")), 1)
+
+    def test_direct_security_group_cli_requires_and_passes_key(self):
+        from unittest.mock import patch
+        from scripts import aws_environment as cli
+        import os
+        import sys
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+
+        aws = AWS()
+        aws.describe_security_groups = lambda **kwargs: {"SecurityGroups": [
+            {"GroupId": "sg-aaaaaaaa", "VpcId": VPC["VpcId"], "OwnerId": OWNER,
+             "IpPermissions": [], "IpPermissionsEgress": []}]}
+        argv = ["aws_environment.py", "--config", str(D / "config.json"),
+                "--database", str(self.db), "--aws", "--kind", "security_group"]
+        with patch.object(sys, "argv", argv), patch.object(cli, "aws_clients", return_value=aws.clients):
+            with patch.dict(os.environ, {}, clear=True), redirect_stderr(StringIO()):
+                self.assertEqual(cli.main(), 2)
+            output = StringIO()
+            with patch.dict(os.environ, {"WARDLATTICE_FINGERPRINT_KEY": KEY.decode()}), redirect_stdout(output):
+                self.assertEqual(cli.main(), 0)
+            self.assertEqual(json.loads(output.getvalue())["streams"]["aws_security_group"]["status"], "collected")
