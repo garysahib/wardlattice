@@ -4,12 +4,14 @@ Proposed sequential engineering PRs; IDs below are roadmap identifiers, not GitH
 
 ## Discovery and context
 
-- [ ] W01 — Expanded AWS discovery
+- [x] W01 — Expanded AWS discovery (experimental reference implementation; live validation outstanding)
 - [ ] W02 — Cross-source application identity
 - [ ] W03 — Environment context enrichment
 - [ ] W04 — Change-driven threat modeling
 - [ ] W05 — Application-level coverage intelligence
 - [ ] W06 — Unified orchestration
+
+W01 includes scoped EC2 and ACK network inventory, S3, ELBv2, RDS DB instances, Lambda functions, account-global IAM roles and co-observed configuration relationships. See [AWS environment discovery](../../defense/aws-environment.md) for supported operations and limitations. Discovery remains read-only. Live SDK/controller conformance, production coverage, effective permission and reachability evaluation, and broader resource families remain future work.
 
 ## Behavioral detection platform
 

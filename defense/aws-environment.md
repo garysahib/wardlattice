@@ -23,7 +23,7 @@ python scripts/aws_environment.py --config config.json --database env.db --aws -
 python scripts/aws_environment.py --config config.json --database env.db --after 0
 ```
 
-The optional bundle field can be passed to the existing discovery pipeline with the same profile. Only direct list results become graph observations. AWS native identifiers use the account and region namespace and the network_resource or storage asset kind. No public exposure or asset criticality is inferred. ACK custom resources retain their Kubernetes UIDs, controller conditions, desired spec fingerprints, selected settings and scoped AWS identity where available.
+The optional bundle field can be passed to the existing discovery pipeline with the same profile. Only direct list results become graph observations. Profile-authorized relationships join exact identities co-observed by direct collectors in the same cycle, as described below. AWS native identifiers use the account and region namespace and the network_resource or storage asset kind. No public exposure or asset criticality is inferred. ACK custom resources retain their Kubernetes UIDs, controller conditions, desired spec fingerprints, selected settings and scoped AWS identity where available.
 
 ## Interpret results
 
@@ -37,7 +37,7 @@ Persist the next_after offset after processing. The feed stores scoped identifie
 
 ## Subnet discovery (experimental)
 
-Select `--kind subnet` explicitly; defaults remain unchanged. Grant EC2 DescribeSubnets and/or namespaced list on subnets.ec2.services.k8s.aws. The existing account/region checks, pagination and change ledger are reused. Subnet observations retain parent VPC ID and public-IP-on-launch setting; these are not proof of internet reachability. The parent ID is recorded in evidence, not yet a graph edge. ACK comparisons use explicit desired settings only; missing values remain unknown. The example profile includes the subnet source. Synthetic tests are provided; live SDK and ACK compatibility are not verified.
+Select `--kind subnet` explicitly; defaults remain unchanged. Grant EC2 DescribeSubnets and/or namespaced list on subnets.ec2.services.k8s.aws. The existing account/region checks, pagination and change ledger are reused. Subnet observations retain parent VPC ID and public-IP-on-launch setting; these are not proof of internet reachability. The parent ID is recorded in evidence and can become a dependency edge when the parent is co-observed and the profile permits it. ACK comparisons use explicit desired settings only; missing values remain unknown. The example profile includes the subnet source. Synthetic tests are provided; live SDK and ACK compatibility are not verified.
 
 ## Route table inventory (experimental)
 
@@ -78,3 +78,8 @@ Opt in with `--kind lambda_function`. Direct collection requires `lambda:ListFun
 ## IAM role discovery (experimental)
 
 Opt in with `--kind iam_role` and set the stable WARDLATTICE_FINGERPRINT_KEY (at least 32 bytes). IAM is account-global; use one collector per account for this kind and the profile namespace `aws.ACCOUNT.global`, independent of the configured STS region. Direct reads require `iam:ListRoles`, `iam:ListAttachedRolePolicies` and `iam:ListRolePolicies`; ACK requires namespaced list on `roles.iam.services.k8s.aws`. Verify the account via STS and each role ARN, using the immutable role ID as the graph identity. Inventory attached managed-policy ARNs, inline policy names, permissions boundary and maximum session duration. Persist only a keyed trust-policy fingerprint; never store raw policy documents or credentials. A denied or incomplete policy listing invalidates the snapshot rather than erasing its baseline. ACK comparisons use explicitly declared policy IDs and inline names; references and unspecified values remain unknown. No policy documents are fetched for permission evaluation, and no role is assumed. Policy membership does not establish effective permissions, which depend on policy contents, boundaries, session policies and other controls. Live IAM and ACK compatibility remain unverified.
+
+
+## AWS asset relationships (experimental)
+
+The example discovery profile enables `depends_on` relationships for co-observed VPC, subnet and security group associations, and `authenticates_as` for Lambda execution roles matched to a unique account-global IAM role ARN. Relationships are sourced from the direct resource observation, validated against the existing relationship-kind and target-slice allowlists, and bounded by the discovery contract limits. Collect both endpoint kinds in a single cycle to emit an edge. Older profiles without relationship permissions continue to receive asset observations only. A missing or unavailable endpoint, unresolved role ARN, ambiguous role match or transitional internet gateway is omitted rather than synthesized. Check source coverage and ledger evidence to distinguish incomplete collection from absence. These configuration relationships establish neither connectivity, effective authorization, nor an attack path.

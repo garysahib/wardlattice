@@ -572,3 +572,65 @@ class EnvironmentTests(unittest.TestCase):
         aws = AWS()
         with self.assertRaises(ContractError):
             observe(CFG, self.db, None, aws=aws.clients, kinds=("iam_role",), clock=lambda: T1)
+
+    def test_coobserved_aws_relationships_and_profile_permissions(self):
+        aws = AWS()
+        subnet = {"SubnetId": "subnet-aaaaaaaa", "OwnerId": OWNER, "VpcId": VPC["VpcId"],
+                  "State": "available", "MapPublicIpOnLaunch": False}
+        aws.describe_subnets = lambda **kwargs: {"Subnets": [subnet]}
+        result = self.poll(aws, kinds=("vpc", "subnet"), profile=PROFILE)
+        graph = reconcile(result["bundle"], PROFILE, T1)
+        self.assertEqual(len(graph["relationships"]), 1)
+        edge = graph["relationships"][0]
+        self.assertEqual(edge["kind"], "depends_on")
+        self.assertEqual(edge["from_key"]["native_id"], subnet["SubnetId"])
+        self.assertEqual(edge["to_key"]["native_id"], VPC["VpcId"])
+        self.assertEqual(edge["endpoint_status"], {"from": "observed_current", "to": "observed_current"})
+        legacy = deepcopy(PROFILE)
+        for source in legacy["sources"]:
+            source["relationship_kinds"] = []
+            source["relationship_targets"] = []
+        aws.vpcs = [{"Vpcs": [VPC]}]
+        result = self.poll(aws, kinds=("vpc", "subnet"), at=T2, profile=legacy)
+        self.assertEqual(reconcile(result["bundle"], legacy, T2)["relationships"], [])
+        aws.vpcs = [{"Vpcs": [dict(VPC, OwnerId="111111111111")]}]
+        result = self.poll(aws, kinds=("vpc", "subnet"), at=T3, profile=PROFILE)
+        self.assertEqual(reconcile(result["bundle"], PROFILE, T3)["relationships"], [])
+        self.assertEqual(result["streams"]["aws_vpc"]["status"], "unavailable")
+
+    def test_lambda_role_relationship_uses_unique_global_role_id(self):
+        aws = AWS()
+        aws.clients.update({"lambda": aws, "iam": aws})
+        role = f"arn:aws:iam::{OWNER}:role/example"
+        function = {"FunctionArn": f"arn:aws:lambda:{REGION}:{OWNER}:function:example",
+                    "FunctionName": "example", "Version": "$LATEST", "Role": role}
+        row = {"Arn": role, "RoleName": "example", "RoleId": "AROAABCDEFGHIJKLMNOPQ",
+               "AssumeRolePolicyDocument": {"Statement": []}}
+        aws.list_functions = lambda **kwargs: {"Functions": [function]}
+        aws.list_roles = lambda **kwargs: {"Roles": [row], "IsTruncated": False}
+        aws.list_attached_role_policies = lambda **kwargs: {"AttachedPolicies": [], "IsTruncated": False}
+        aws.list_role_policies = lambda **kwargs: {"PolicyNames": [], "IsTruncated": False}
+        result = self.poll(aws, kinds=("lambda_function", "iam_role"), profile=PROFILE)
+        graph = reconcile(result["bundle"], PROFILE, T1)
+        self.assertEqual(len(graph["relationships"]), 1)
+        edge = graph["relationships"][0]
+        self.assertEqual(edge["kind"], "authenticates_as")
+        self.assertEqual(edge["to_key"]["native_id"], row["RoleId"])
+        self.assertEqual(edge["to_key"]["namespace"], f"aws.{OWNER}.global")
+        aws.list_roles = lambda **kwargs: {"Roles": [row, dict(row, RoleId="AROAABCDEFGHIJKLMNOPR")], "IsTruncated": False}
+        result = self.poll(aws, kinds=("lambda_function", "iam_role"), at=T2, profile=PROFILE)
+        self.assertEqual(reconcile(result["bundle"], PROFILE, T2)["relationships"], [])
+        result = self.poll(aws, kinds=("lambda_function",), at=T3, profile=PROFILE)
+        self.assertEqual(reconcile(result["bundle"], PROFILE, T3)["relationships"], [])
+
+    def test_internet_gateway_transition_does_not_emit_dependency(self):
+        aws = AWS()
+        row = {"InternetGatewayId": "igw-aaaaaaaa", "OwnerId": OWNER,
+               "Attachments": [{"VpcId": VPC["VpcId"], "State": "attaching"}]}
+        aws.describe_internet_gateways = lambda **kwargs: {"InternetGateways": [row]}
+        result = self.poll(aws, kinds=("vpc", "internet_gateway"), profile=PROFILE)
+        self.assertEqual(reconcile(result["bundle"], PROFILE, T1)["relationships"], [])
+        aws.vpcs = [{"Vpcs": [VPC]}]
+        row["Attachments"][0]["State"] = "available"
+        result = self.poll(aws, kinds=("vpc", "internet_gateway"), at=T2, profile=PROFILE)
+        self.assertEqual(len(reconcile(result["bundle"], PROFILE, T2)["relationships"]), 1)
