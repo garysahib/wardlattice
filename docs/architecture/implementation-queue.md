@@ -8,7 +8,7 @@ Proposed sequential engineering PRs; IDs below are roadmap identifiers, not GitH
 - [x] W02 — Cross-source application identity (experimental attributed membership view; live evidence integration outstanding)
 - [x] W03 — Environment context enrichment (experimental application-scoped review; live evidence validation outstanding)
 - [x] W04 — Change-driven threat modeling (experimental scoped trigger review; live scheduling and validation outstanding)
-- [ ] W05 — Application-level coverage intelligence
+- [x] W05 — Application-level coverage intelligence (experimental configured evidence rollup; runtime conformance outstanding)
 - [ ] W06 — Unified orchestration
 
 W01 includes scoped EC2 and ACK network inventory, S3, ELBv2, RDS DB instances, Lambda functions, account-global IAM roles and co-observed configuration relationships. See [AWS environment discovery](../../defense/aws-environment.md) for supported operations and limitations. Discovery remains read-only. Live SDK/controller conformance, production coverage, effective permission and reachability evaluation, and broader resource families remain future work.
@@ -18,6 +18,8 @@ W02 adds an independently scoped, graph-bound [application membership view](../.
 W03 composes existing context/trust-zone evidence with the W02 exact application membership view, preserving per-asset gaps and independently classifying application boundaries for reported flows and relationships. See [environment context](../../defense/environment-context.md). No inherited trust, reachability or control-effectiveness claims.
 
 W04 adds [change-driven threat review](../../defense/threat-model.md#change-driven-application-threat-review-experimental) from the existing change feeds, recomputing application context and threat scenarios rather than trusting event-provided risk. Exact direct or explicitly mapped subjects only; unresolved or stale events do not create assets or close hypotheses.
+
+W05 adds [application coverage intelligence](../../defense/asset-coverage.md#application-level-coverage-intelligence-experimental) by recomputing the existing assurance, governed detection mapping, exposure and threat-control evidence per exact application scope. Unattributed assets/scenarios and unknown delivery/mapping evidence remain visible. Counts are configured evidence, not operational coverage percentages.
 
 ## Behavioral detection platform
 
