@@ -403,3 +403,62 @@ class EnvironmentTests(unittest.TestCase):
             self.assertEqual(result["streams"]["aws_load_balancer"]["status"], "unavailable")
             self.assertEqual(result["bundle"]["batches"][0]["coverage"], "unknown")
         self.assertEqual(len(self.read("aws_load_balancer")), 1)
+
+    def test_rds_instance_scope_and_control_signals(self):
+        aws = AWS()
+        aws.clients["rds"] = aws
+        arn = f"arn:aws:rds:{REGION}:{OWNER}:db:example-db"
+        row = {"DBInstanceArn": arn, "DBInstanceIdentifier": "example-db",
+               "DbiResourceId": "db-ABCDEFGHIJKLMNOPQRSTUVWXY1", "Engine": "postgres",
+               "PubliclyAccessible": True, "StorageEncrypted": True, "MultiAZ": False,
+               "DeletionProtection": False, "DBInstanceStatus": "available",
+               "DBSubnetGroup": {"VpcId": VPC["VpcId"]},
+               "VpcSecurityGroups": [{"VpcSecurityGroupId": "sg-aaaaaaaa"}],
+               "Endpoint": {"Address": "private-db.example"}, "MasterUsername": "private-user"}
+        pages = [{"DBInstances": [], "Marker": "db-marker"}, {"DBInstances": [row]}]
+        def describe(**kwargs):
+            aws.calls.append(kwargs)
+            return pages.pop(0)
+        aws.describe_db_instances = describe
+        item = cr("rds_instance")
+        item["status"]["ackResourceMetadata"]["arn"] = arn
+        item["status"]["dbiResourceID"] = row["DbiResourceId"]
+        item["status"]["dbSubnetGroup"] = {"vpcID": VPC["VpcId"]}
+        item["spec"] = {"dbInstanceIdentifier": "example-db", "engine": "postgres",
+                        "publiclyAccessible": False, "storageEncrypted": True, "multiAZ": False,
+                        "deletionProtection": True, "vpcSecurityGroupIDs": ["sg-aaaaaaaa"]}
+        result = self.poll(aws, Kube([page(item)]), ("rds_instance",), profile=PROFILE)
+        self.assertEqual(result["streams"]["aws_rds_instance"]["status"], "collected")
+        self.assertEqual(aws.calls, [{"MaxRecords": 100}, {"MaxRecords": 100, "Marker": "db-marker"}])
+        comparison = self.read("comparison_rds_instance")[0]["current"]
+        self.assertEqual(comparison["differing_fields"], ["deletion_protection", "publicly_accessible"])
+        self.assertEqual(comparison["unknown_or_review"], [])
+        graph = reconcile(result["bundle"], PROFILE, T1)
+        self.assertEqual(graph["assets"][0]["asset_id"], comparison["asset_id"])
+        self.assertEqual(result["bundle"]["batches"][0]["observations"][0]["asset"]["kind"], "database")
+        self.assertNotIn(b"private-db.example", self.db.read_bytes())
+        self.assertNotIn(b"private-user", self.db.read_bytes())
+
+    def test_rds_instance_rejects_foreign_arn_and_unknown_control(self):
+        aws = AWS()
+        aws.clients["rds"] = aws
+        arn = f"arn:aws:rds:{REGION}:{OWNER}:db:example-db"
+        row = {"DBInstanceArn": arn, "DBInstanceIdentifier": "example-db",
+               "DbiResourceId": "db-ABCDEFGHIJKLMNOPQRSTUVWXY1", "DBInstanceStatus": "modifying"}
+        aws.describe_db_instances = lambda **kwargs: {"DBInstances": [row]}
+        item = cr("rds_instance")
+        item["status"]["ackResourceMetadata"]["arn"] = arn
+        item["status"]["dbiResourceID"] = row["DbiResourceId"]
+        item["spec"] = {"storageEncrypted": True}
+        self.poll(aws, Kube([page(item)]), ("rds_instance",), profile=PROFILE)
+        comparison = self.read("comparison_rds_instance")[0]["current"]
+        self.assertEqual(comparison["differing_fields"], [])
+        self.assertIn("storage_encrypted", comparison["unknown_or_review"])
+        self.assertIn("rds_instance_availability_unconfirmed", comparison["unknown_or_review"])
+        for change in ({"DBInstanceArn": arn.replace(OWNER, "111111111111")},
+                       {"DbiResourceId": "example-db"}, {"StorageEncrypted": "true"}):
+            aws.describe_db_instances = lambda **kwargs: {"DBInstances": [{**row, **change}]}
+            result = self.poll(aws, kinds=("rds_instance",), at=T2, profile=PROFILE)
+            self.assertEqual(result["streams"]["aws_rds_instance"]["status"], "unavailable")
+            self.assertEqual(result["bundle"]["batches"][0]["coverage"], "unknown")
+        self.assertEqual(len(self.read("aws_rds_instance")), 1)

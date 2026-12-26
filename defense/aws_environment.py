@@ -17,6 +17,7 @@ ACK = {"vpc": ("ec2.services.k8s.aws", "v1alpha1", "vpcs", "VPC"),
        "internet_gateway": ("ec2.services.k8s.aws", "v1alpha1", "internetgateways", "InternetGateway"),
        "nat_gateway": ("ec2.services.k8s.aws", "v1alpha1", "natgateways", "NATGateway"),
        "load_balancer": ("elbv2.services.k8s.aws", "v1alpha1", "loadbalancers", "LoadBalancer"),
+       "rds_instance": ("rds.services.k8s.aws", "v1alpha1", "dbinstances", "DBInstance"),
        "route_table": ("ec2.services.k8s.aws", "v1alpha1", "routetables", "RouteTable"),
        "bucket": ("s3.services.k8s.aws", "v1alpha1", "buckets", "Bucket")}
 PAB = {"blockPublicACLs": "BlockPublicAcls", "ignorePublicACLs": "IgnorePublicAcls",
@@ -38,7 +39,15 @@ def aws_clients(scope, profile=None):
     from botocore.config import Config
     session = boto3.Session(profile_name=profile, region_name=scope["region"])
     settings = Config(connect_timeout=5, read_timeout=20, retries={"mode": "standard", "max_attempts": 2})
-    return {service: session.client(service, config=settings) for service in ("sts", "ec2", "s3", "elbv2")}
+    return {service: session.client(service, config=settings) for service in ("sts", "ec2", "s3", "elbv2", "rds")}
+
+
+def _asset_kind(kind):
+    if kind in NETWORK_KINDS:
+        return "network_resource"
+    if kind == "rds_instance":
+        return "database"
+    return "storage"
 
 
 def _identity(scope, kind, native):
@@ -47,11 +56,13 @@ def _identity(scope, kind, native):
         require(isinstance(native, str) and re.fullmatch(re.escape(arn_prefix) +
                 r"(app|net|gwy)/[A-Za-z0-9-]{1,32}/[0-9a-f]{16}", native), "invalid_load_balancer_arn")
         pattern = re.escape(native)
+    elif kind == "rds_instance":
+        pattern = r"db-[A-Za-z0-9]{8,64}"
     else:
         pattern = EC2_PREFIX[kind] + r"-(?:[0-9a-f]{8}|[0-9a-f]{17})" if kind in EC2_PREFIX else r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]"
     require(isinstance(native, str) and re.fullmatch(pattern, native), "invalid_aws_resource_id")
     return {"tenant_id": scope["tenant_id"], "namespace": "aws." + scope["account_id"] + "." + scope["region"],
-            "kind": "network_resource" if kind in NETWORK_KINDS else "storage", "native_id": native}
+            "kind": _asset_kind(kind), "native_id": native}
 
 
 def _flags(values, direct=False):
@@ -62,6 +73,12 @@ def _flags(values, direct=False):
 
 
 def _aws_page(clients, scope, kind, token):
+    if kind == "rds_instance":
+        kwargs = {"MaxRecords": 100}
+        if token:
+            kwargs["Marker"] = token
+        result = object_value(clients["rds"].describe_db_instances(**kwargs))
+        return result.get("DBInstances"), result.get("Marker")
     if kind == "load_balancer":
         kwargs = {"PageSize": 100}
         if token:
@@ -171,6 +188,43 @@ def _lb_settings(scope, values, direct=False):
     return data
 
 
+def _rds_arn_name(scope, arn):
+    prefix = f"arn:aws:rds:{scope['region']}:{scope['account_id']}:db:"
+    require(isinstance(arn, str) and re.fullmatch(re.escape(prefix) + r"[a-z][a-z0-9-]{0,62}", arn),
+            "invalid_rds_instance_arn")
+    return arn[len(prefix):]
+
+
+def _rds_settings(scope, values, direct=False):
+    data = {}
+    for name, aws_field, ack_field in (
+        ("publicly_accessible", "PubliclyAccessible", "publiclyAccessible"),
+        ("storage_encrypted", "StorageEncrypted", "storageEncrypted"),
+        ("multi_az", "MultiAZ", "multiAZ"),
+        ("deletion_protection", "DeletionProtection", "deletionProtection"),
+    ):
+        value = values.get(aws_field if direct else ack_field)
+        require(value is None or type(value) is bool, "invalid_rds_instance_flag")
+        data[name] = value
+    for name, aws_field, ack_field, pattern in (
+        ("instance_identifier", "DBInstanceIdentifier", "dbInstanceIdentifier", r"[A-Za-z][A-Za-z0-9-]{0,62}"),
+        ("engine", "Engine", "engine", r"[A-Za-z0-9][A-Za-z0-9-]{0,63}"),
+    ):
+        value = values.get(aws_field if direct else ack_field)
+        require(value is None or isinstance(value, str) and re.fullmatch(pattern, value),
+                "invalid_rds_instance_setting")
+        data[name] = value.lower() if value is not None else None
+    if direct:
+        memberships = values.get("VpcSecurityGroups")
+        require(memberships is None or isinstance(memberships, list) and len(memberships) <= MAX_ITEMS,
+                "invalid_rds_security_groups")
+        groups = None if memberships is None else [object_value(row).get("VpcSecurityGroupId") for row in memberships]
+    else:
+        groups = values.get("vpcSecurityGroupIDs") if not values.get("vpcSecurityGroupRefs") else None
+    data["security_group_ids"] = _network_ids(scope, "security_group", groups)
+    return data
+
+
 def _direct_item(clients, scope, kind, item, secret=None):
     object_value(item)
     if kind == "vpc":
@@ -198,6 +252,18 @@ def _direct_item(clients, scope, kind, item, secret=None):
                 and entry["IpProtocol"] for entry in permissions), "invalid_security_group_permissions")
             data[direction + "_permission_count"] = len(permissions)
             data[direction + "_permission_fingerprint"] = _permission_fingerprint(secret, scope, key, direction, permissions)
+    elif kind == "rds_instance":
+        arn_name = _rds_arn_name(scope, item.get("DBInstanceArn"))
+        key = _identity(scope, kind, item.get("DbiResourceId"))
+        data = _rds_settings(scope, item, direct=True)
+        require(data["instance_identifier"] == arn_name, "rds_instance_identifier_mismatch")
+        subnet_group = object_value(item.get("DBSubnetGroup", {}))
+        parent = subnet_group.get("VpcId")
+        data["vpc_id"] = None if parent is None else _identity(scope, "vpc", parent)["native_id"]
+        state = item.get("DBInstanceStatus")
+        require(state is None or isinstance(state, str) and re.fullmatch(r"[a-z][a-z0-9-]{0,63}", state),
+                "invalid_rds_instance_status")
+        data["availability"] = "unknown" if state is None else ("available" if state == "available" else "other")
     elif kind == "load_balancer":
         key = _identity(scope, kind, item.get("LoadBalancerArn"))
         data = _lb_settings(scope, item, direct=True)
@@ -251,7 +317,7 @@ def _direct_item(clients, scope, kind, item, secret=None):
 
 
 def direct_snapshot(clients, scope, kind, secret=None):
-    service = "elbv2" if kind == "load_balancer" else ("ec2" if kind in EC2_PREFIX else "s3")
+    service = {"load_balancer": "elbv2", "rds_instance": "rds"}.get(kind, "ec2" if kind in EC2_PREFIX else "s3")
 
     def verify():
         identity = clients["sts"].get_caller_identity()
@@ -316,6 +382,17 @@ def _controller(item, scope, kind, key):
         record.update(vpc_id=parent, map_public_ip_on_launch=desired)
         if native and metadata.get("arn") and owner and region:
             require(metadata["arn"] == f"arn:aws:ec2:{region}:{owner}:subnet/{native}", "ack_subnet_arn_mismatch")
+    elif kind == "rds_instance":
+        native = status.get("dbiResourceID")
+        arn = metadata.get("arn")
+        if arn is not None:
+            _rds_arn_name(scope, arn)
+        else:
+            native = None
+        record.update(_rds_settings(scope, spec))
+        subnet_group = object_value(status.get("dbSubnetGroup", {}))
+        parent = subnet_group.get("vpcID")
+        record["vpc_id"] = None if parent is None else _identity(scope, "vpc", parent)["native_id"]
     elif kind == "load_balancer":
         native = metadata.get("arn")
         record.update(_lb_settings(scope, spec))
@@ -385,6 +462,15 @@ def compare_signals(controllers, cloud):
                     unresolved.append(field)
                 elif cr[field] != observation[field]:
                     differences.append(field)
+        elif cr["resource_kind"] == "rds_instance":
+            for field in ("instance_identifier", "engine", "publicly_accessible", "storage_encrypted",
+                          "multi_az", "deletion_protection", "vpc_id", "security_group_ids"):
+                if cr[field] is None or observation[field] is None:
+                    unresolved.append(field)
+                elif cr[field] != observation[field]:
+                    differences.append(field)
+            if observation["availability"] != "available":
+                unresolved.append("rds_instance_availability_unconfirmed")
         elif cr["resource_kind"] == "load_balancer":
             for field in ("lb_type", "scheme", "ip_address_type", "vpc_id", "subnet_ids", "security_group_ids"):
                 if cr[field] is None or observation[field] is None:
@@ -443,7 +529,7 @@ def _bundle(scope, profile, streams, kinds, at):
         source = "aws-direct-" + kind
         require(any(s["source_id"] == source and s["source_kind"] == "cloud_control_plane"
                     for s in profile["sources"]), "aws_source_not_bound")
-        sl = {"namespace": namespace, "kind": "network_resource" if kind in NETWORK_KINDS else "storage"}
+        sl = {"namespace": namespace, "kind": _asset_kind(kind)}
         rows = streams.get(stream, {})
         batch = digest([scope, stream, at, rows])
         observations = []
