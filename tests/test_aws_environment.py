@@ -462,3 +462,57 @@ class EnvironmentTests(unittest.TestCase):
             self.assertEqual(result["streams"]["aws_rds_instance"]["status"], "unavailable")
             self.assertEqual(result["bundle"]["batches"][0]["coverage"], "unknown")
         self.assertEqual(len(self.read("aws_rds_instance")), 1)
+
+    def test_lambda_function_scope_and_privacy(self):
+        aws = AWS()
+        aws.clients["lambda"] = aws
+        arn = f"arn:aws:lambda:{REGION}:{OWNER}:function:example"
+        role = f"arn:aws:iam::{OWNER}:role/service-role/example"
+        row = {"FunctionArn": arn, "FunctionName": "example", "Version": "$LATEST",
+               "Runtime": "python3.12", "PackageType": "Zip", "Architectures": ["arm64"], "Role": role,
+               "VpcConfig": {"VpcId": VPC["VpcId"], "SubnetIds": ["subnet-aaaaaaaa"],
+                             "SecurityGroupIds": ["sg-aaaaaaaa"]},
+               "Environment": {"Variables": {"TOKEN": "private-value"}}, "Description": "private-description"}
+        pages = [{"Functions": [], "NextMarker": "lambda-cursor"}, {"Functions": [row]}]
+        def describe(**kwargs):
+            aws.calls.append(kwargs)
+            return pages.pop(0)
+        aws.list_functions = describe
+        item = cr("lambda_function")
+        item["status"]["ackResourceMetadata"]["arn"] = arn
+        item["spec"] = {"name": "example", "runtime": "python3.11", "packageType": "Zip",
+                        "architectures": ["arm64"], "role": role,
+                        "vpcConfig": {"subnetIDs": ["subnet-aaaaaaaa"], "securityGroupIDs": ["sg-aaaaaaaa"]}}
+        result = self.poll(aws, Kube([page(item)]), ("lambda_function",), profile=PROFILE)
+        self.assertEqual(result["streams"]["aws_lambda_function"]["status"], "collected")
+        self.assertEqual(aws.calls, [{"MaxItems": 50}, {"MaxItems": 50, "Marker": "lambda-cursor"}])
+        current = self.read("comparison_lambda_function")[0]["current"]
+        self.assertEqual(current["differing_fields"], ["runtime"])
+        self.assertEqual(current["unknown_or_review"], [])
+        self.assertEqual(result["bundle"]["batches"][0]["observations"][0]["asset"]["kind"], "cloud_compute")
+        self.assertNotIn(b"private-value", self.db.read_bytes())
+        self.assertNotIn(b"private-description", self.db.read_bytes())
+
+    def test_lambda_function_rejects_foreign_role_and_qualified_arn(self):
+        aws = AWS()
+        aws.clients["lambda"] = aws
+        arn = f"arn:aws:lambda:{REGION}:{OWNER}:function:example"
+        row = {"FunctionArn": arn, "FunctionName": "example", "Version": "$LATEST",
+               "VpcConfig": {"VpcId": "", "SubnetIds": [], "SecurityGroupIds": []}, "PackageType": "Image"}
+        aws.list_functions = lambda **kwargs: {"Functions": [row]}
+        item = cr("lambda_function")
+        item["status"]["ackResourceMetadata"]["arn"] = arn
+        item["spec"] = {"name": "example", "packageType": "Image",
+                        "roleRef": {"from": {"name": "example-role"}}}
+        self.poll(aws, Kube([page(item)]), ("lambda_function",), profile=PROFILE)
+        current = self.read("aws_lambda_function")[0]["current"]
+        self.assertEqual(current["vpc_attachment"], "not_configured")
+        self.assertIn("execution_role_arn", self.read("comparison_lambda_function")[0]["current"]["unknown_or_review"])
+        for change in ({"FunctionArn": arn + ":1"}, {"Version": "1"},
+                       {"FunctionArn": arn.replace(OWNER, "111111111111")},
+                       {"Role": "arn:aws:iam::111111111111:role/example"}):
+            aws.list_functions = lambda **kwargs: {"Functions": [{**row, **change}]}
+            result = self.poll(aws, kinds=("lambda_function",), at=T2, profile=PROFILE)
+            self.assertEqual(result["streams"]["aws_lambda_function"]["status"], "unavailable")
+            self.assertEqual(result["bundle"]["batches"][0]["coverage"], "unknown")
+        self.assertEqual(len(self.read("aws_lambda_function")), 1)
