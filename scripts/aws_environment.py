@@ -22,7 +22,7 @@ def main():
     p.add_argument("--discovery-profile", type=Path)
     p.add_argument("--profile")
     p.add_argument("--kube-context")
-    p.add_argument("--kind", choices=["vpc", "bucket", "subnet", "route_table", "security_group", "internet_gateway", "nat_gateway", "load_balancer", "rds_instance", "lambda_function"], action="append")
+    p.add_argument("--kind", choices=["vpc", "bucket", "subnet", "route_table", "security_group", "internet_gateway", "nat_gateway", "load_balancer", "rds_instance", "lambda_function", "iam_role"], action="append")
     a = p.parse_args()
     if a.discovery_profile and not a.aws:
         p.error("--discovery-profile requires --aws")
@@ -37,7 +37,7 @@ def main():
             with ChangeFeed(a.database, scope) as feed:
                 result = feed.read(a.after)
         else:
-            key = os.environ["WARDLATTICE_FINGERPRINT_KEY"].encode() if a.kube_context or (a.aws and "security_group" in (a.kind or [])) else None
+            key = os.environ["WARDLATTICE_FINGERPRINT_KEY"].encode() if a.kube_context or (a.aws and set(a.kind or []) & {"security_group", "iam_role"}) else None
             kube = kube_clients(a.kube_context) if a.kube_context else None
             aws = aws_clients(scope, a.profile) if a.aws else None
             profile = read_cycle(a.discovery_profile) if a.discovery_profile else None
