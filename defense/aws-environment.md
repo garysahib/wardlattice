@@ -1,6 +1,6 @@
 # AWS environment signals from ACK and AWS APIs
 
-Wardlattice can poll AWS Controllers for Kubernetes (ACK), AWS APIs, or both in one run. This experimental connector covers VPCs, general-purpose S3 buckets, and opt-in subnets, route tables, security groups, internet gateways and NAT gateways. Use the [EC2 instance collector](live-inventory.md) for EC2 compute inventory. Plan and deployment changes are described in [Argo CD and Terraform](deployment-changes.md).
+Wardlattice can poll AWS Controllers for Kubernetes (ACK), AWS APIs, or both in one run. This experimental connector covers VPCs, general-purpose S3 buckets, and opt-in subnets, route tables, security groups, internet gateways, NAT gateways and ELBv2 load balancers. Use the [EC2 instance collector](live-inventory.md) for EC2 compute inventory. Plan and deployment changes are described in [Argo CD and Terraform](deployment-changes.md).
 
 ## Scope and credentials
 
@@ -58,3 +58,8 @@ Opt in with `--kind internet_gateway`. Direct collection requires `ec2:DescribeI
 ## NAT gateway discovery (experimental)
 
 Opt in with `--kind nat_gateway`. Direct collection requires `ec2:DescribeNatGateways`, an account-scoped API without an owner-ID filter or returned owner field. The collector uses the existing STS account and SDK region checks before and after paginating. ACK requires namespaced list on `natgateways.ec2.services.k8s.aws`. The source retains only the gateway and reported VPC/subnet identities, lifecycle state, availability mode and connectivity type. Missing settings remain unknown; regional NAT gateways may omit a subnet. The ACK comparison uses explicit desired fields, leaves references unresolved and flags non-available direct state for review. IP addresses, tags, arbitrary messages and failure details are omitted. Gateway state and connectivity type do not establish routing, exposure or reachability. See [AWS DescribeNatGateways](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeNatGateways.html) and [AWS NatGateway](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_NatGateway.html). Live AWS and ACK compatibility remain unverified.
+
+
+## Load balancer discovery (experimental)
+
+Opt in with `--kind load_balancer`. Direct collection requires `elasticloadbalancing:DescribeLoadBalancers` (ELBv2), and ACK requires namespaced list on `loadbalancers.elbv2.services.k8s.aws`. The exact ARN must bind to the configured AWS account and region. Application, Network and Gateway Load Balancer types are supported. The source retains reported type, scheme, IP address type, VPC, subnet and security group IDs and state. ACK comparisons use explicit desired settings and reported VPC; subnet mappings, references or absent fields remain unresolved. DNS names, addresses, tags and state reasons are omitted. Listener, target group, WAF and route coverage are outside this increment. A reported scheme does not establish effective public exposure, and an active load balancer does not establish target health. See the [ELBv2 API](https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_DescribeLoadBalancers.html). Live SDK and ACK compatibility remain unverified.
