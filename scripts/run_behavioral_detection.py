@@ -2,7 +2,6 @@
 """Deterministic offline behavioral detection replay; not a streaming service."""
 from __future__ import annotations
 
-import argparse
 import collections
 import datetime as dt
 import json
@@ -10,8 +9,6 @@ import pathlib
 import sys
 from typing import Any
 
-import yaml
-import jsonschema
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -87,7 +84,7 @@ def window_start(timestamp: dt.datetime, window_minutes: int) -> dt.datetime:
 
 
 def run_detector(detector: dict[str, Any], training: list[dict[str, Any]], evaluation: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    if detector.get("type") != "behavioral" or detector.get("id") != "linux-command-frequency-anomaly":
+    if detector.get("type") != "behavioral" or (detector.get("id") != "linux-command-frequency-anomaly" and detector.get("algorithm", {}).get("kind") != "command_frequency"):
         raise ValueError("unsupported behavioral detector definition")
     algorithm = detector["algorithm"]
     baseline_cfg = algorithm["baseline"]
@@ -158,30 +155,9 @@ def run_detector(detector: dict[str, Any], training: list[dict[str, Any]], evalu
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--detector", required=True, type=pathlib.Path)
-    parser.add_argument("--training", required=True, type=pathlib.Path)
-    parser.add_argument("--evaluation", required=True, type=pathlib.Path)
-    parser.add_argument("--output", required=True, type=pathlib.Path)
-    args = parser.parse_args()
-    try:
-        detector_path = (ROOT / args.detector).resolve()
-        if not detector_path.is_relative_to(ROOT):
-            raise ValueError("detector path escapes repository")
-        detector = yaml.safe_load(detector_path.read_text(encoding="utf-8"))
-        detector_schema = json.loads((ROOT / "behavioral/schemas/detector.schema.json").read_text(encoding="utf-8"))
-        finding_schema = json.loads((ROOT / "behavioral/schemas/finding.schema.json").read_text(encoding="utf-8"))
-        jsonschema.validate(detector, detector_schema)
-        findings = run_detector(detector, load_jsonl(args.training), load_jsonl(args.evaluation))
-        for finding in findings:
-            jsonschema.validate(finding, finding_schema)
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(findings, indent=2) + "\n", encoding="utf-8")
-        print(f"Behavioral replay: {len(findings)} finding(s).")
-        return 0
-    except Exception as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 1
+    sys.path.insert(0, str(ROOT))
+    from scripts.behavioral_engine import main as unified_main
+    return unified_main({"command_frequency"})
 
 
 if __name__ == "__main__":

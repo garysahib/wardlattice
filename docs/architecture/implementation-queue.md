@@ -25,7 +25,7 @@ W06 adds [unified read-only orchestration](../../defense/security-orchestration.
 
 ## Behavioral detection platform
 
-- [ ] W07 — Unified YAML behavioral engine
+- [x] W07 — Unified YAML behavioral engine (experimental bounded batch registry; runtime conformance outstanding)
 - [ ] W08 — Persistent baseline management
 - [ ] W09 — Streaming detection and event-time handling
 - [ ] W10 — Behavioral algorithm library
@@ -34,6 +34,8 @@ W06 adds [unified read-only orchestration](../../defense/security-orchestration.
 - [ ] W13 — Threat-model integration
 - [ ] W14 — Governed adaptive learning
 - [ ] W15 — Scalability and runtime validation
+
+W07 unifies the five existing behavioral algorithms under one [registered YAML replay boundary](../../behavioral/README.md#unified-yaml-engine-experimental-batch-reference), preserving legacy CLI finding formats and validating algorithm scopes, parameters and separated chronological datasets. Persistent state and streaming remain separate milestones.
 
 ## Agentic MDR
 

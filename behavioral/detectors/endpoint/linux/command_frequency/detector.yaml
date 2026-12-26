@@ -15,6 +15,7 @@ input:
     - event.id
     - process.executable
 algorithm:
+  kind: command_frequency
   baseline:
     minimum_observations: 30
     scope:

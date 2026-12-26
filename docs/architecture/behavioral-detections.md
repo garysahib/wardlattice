@@ -32,3 +32,7 @@ Before a behavioral detector can move beyond experimental: validate source field
 ## Cross-domain starter pack
 
 The [cross-domain behavioral starter pack](../detection-packs/cross-domain-behavioral-starter-pack.md) provides experimental Windows process-lineage, identity sequence, cloud API burst, and AI-agent tool behavior examples. It uses a separate generic finding schema; all examples are synthetic and require adopter validation.
+
+## Unified execution entry point
+
+The [unified YAML registry](../../behavioral/README.md#unified-yaml-engine-experimental-batch-reference) dispatches the five existing algorithms through a shared bounded input and validation boundary while preserving detector-specific legacy finding shapes. Strict algorithm parameter and scope validation, non-overlapping chronological training/evaluation and deterministic fixture parity precede persistent baseline and streaming work. No dynamic code or runtime qualification is inferred.
