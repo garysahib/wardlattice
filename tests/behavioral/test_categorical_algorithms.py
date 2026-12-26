@@ -153,6 +153,13 @@ class CategoricalAlgorithmsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_detector(changed)
 
+    def test_categorical_domains_align_with_taxonomy(self):
+        for domain in ("endpoint", "identity", "cloud", "ai", "network", "edge", "application",
+                       "database", "containers", "data", "devsecops"):
+            self.assertEqual(validate_detector(detector("categorical_rarity", domain)), "categorical_rarity")
+        with self.assertRaises(ValueError):
+            validate_detector(detector("categorical_rarity", "container"))
+
     def test_isolated_entity_and_window_not_merged(self):
         d = detector("categorical_rarity")
         train, evaluation = data(d)

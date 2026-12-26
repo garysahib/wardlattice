@@ -10,7 +10,7 @@ from scripts.run_behavioral_pack import dedupe, field, req, timestamp, finding
 
 CATEGORICAL_KINDS = {"categorical_rarity", "categorical_distribution_shift"}
 CATEGORICAL_DOMAINS = {"endpoint", "identity", "cloud", "ai", "network", "edge",
-                       "application", "database", "container"}
+                       "application", "database", "containers", "data", "devsecops"}
 CATEGORICAL_FIELDS = ("@timestamp event.id behavior.domain behavior.entity.id behavior.entity.type "
                       "behavior.feature.name behavior.feature.type")
 CATEGORICAL_SCOPE = "behavior.entity.id behavior.feature.name"
