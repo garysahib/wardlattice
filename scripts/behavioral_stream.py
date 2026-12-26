@@ -7,6 +7,7 @@ from scripts.behavioral_baseline_store import _digest, _json, _scope, _tag_ids, 
 from scripts.behavioral_engine import (_event_bounds, BASELINE_REGISTRY, MAX_EVENTS, MAX_DATA_BYTES,
                                        require, run, timestamp, field, validate_detector)
 from scripts.run_behavioral_detection import normalize_event, window_start
+from scripts.behavioral_algorithms import CATEGORICAL_KINDS
 
 MAX_SESSION_EVENTS = MAX_EVENTS
 MAX_SESSION_BYTES = MAX_DATA_BYTES
@@ -66,7 +67,7 @@ class EventTimeSession:
         self._required = self._detector["input"]["required_fields"]
         if kind == "command_frequency":
             self._width = detector["algorithm"]["evaluation"]["window_minutes"]
-        elif kind == "api_operation_burst":
+        elif kind == "api_operation_burst" or kind in CATEGORICAL_KINDS:
             self._width = detector["algorithm"]["window_minutes"]
         else:
             self._width = 1
@@ -87,7 +88,7 @@ class EventTimeSession:
 
     def ingest(self, scope, event):
         self._binding(scope)
-        times, ids = _event_bounds([event], self._kind, self._required)
+        times, ids = _event_bounds([event], self._kind, self._required, self._detector)
         require(len(ids) == 1, "stream_requires_stable_event_id")
         t, eid = times[0], next(iter(ids))
         # An in-memory receipt stores only a digest, never the raw event.
