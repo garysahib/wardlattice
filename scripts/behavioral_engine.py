@@ -10,8 +10,9 @@ import sys
 import jsonschema
 import yaml
 
-from scripts.run_behavioral_detection import run_detector, normalize_event
-from scripts.run_behavioral_pack import windows, identity, cloud, ai, timestamp, field
+from scripts.run_behavioral_detection import run_detector, normalize_event, fit_command_frequency, score_command_frequency
+from scripts.run_behavioral_pack import (windows, identity, cloud, ai, timestamp, field,
+                                        fit_windows, score_windows, fit_cloud, score_cloud, fit_ai, score_ai)
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_DETECTOR_BYTES = 64 * 1024
@@ -24,6 +25,12 @@ REGISTRY = {
     "identity_sequence": ("identity", identity, "cross-domain-detector.schema.json", "cross-domain-finding.schema.json"),
     "api_operation_burst": ("cloud", cloud, "cross-domain-detector.schema.json", "cross-domain-finding.schema.json"),
     "agent_tool_behavior": ("ai", ai, "cross-domain-detector.schema.json", "cross-domain-finding.schema.json"),
+}
+BASELINE_REGISTRY = {
+    "command_frequency": (fit_command_frequency, score_command_frequency, 2, 1),
+    "parent_child_novelty": (fit_windows, score_windows, 2, 2),
+    "api_operation_burst": (fit_cloud, score_cloud, 1, 1),
+    "agent_tool_behavior": (fit_ai, score_ai, 1, 1),
 }
 RESERVED_IDS = {
     "linux-command-frequency-anomaly": "command_frequency",
@@ -237,8 +244,13 @@ def run(detector, training, evaluation, allowed_kinds=None):
     require(not (train_ids & eval_ids), "training_evaluation_event_overlap")
     require(not train_times or not eval_times or max(train_times) < min(eval_times),
             "training_must_precede_evaluation")
-    _, runner, _, finding_schema = REGISTRY[kind]
+    _, runner, _, _ = REGISTRY[kind]
     findings = runner(detector, training, evaluation)
+    return validate_findings(detector, kind, findings)
+
+
+def validate_findings(detector, kind, findings):
+    finding_schema = REGISTRY[kind][3]
     require(len(findings) <= MAX_FINDINGS, "behavioral_finding_limit")
     schema = _schema(finding_schema)
     common = _schema("cross-domain-finding.schema.json")

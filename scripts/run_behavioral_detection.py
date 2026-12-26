@@ -11,6 +11,8 @@ from typing import Any
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from scripts.behavioral_baseline_state import encode_counts, decode_counts
 
 
 def load_jsonl(path: pathlib.Path) -> list[dict[str, Any]]:
@@ -83,7 +85,15 @@ def window_start(timestamp: dt.datetime, window_minutes: int) -> dt.datetime:
     return dt.datetime.fromtimestamp((epoch // width) * width, tz=dt.timezone.utc)
 
 
+def fit_command_frequency(training):
+    return encode_counts((key, (executable,)) for key, executable, _ in deduplicate(training))
+
+
 def run_detector(detector: dict[str, Any], training: list[dict[str, Any]], evaluation: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return score_command_frequency(detector, fit_command_frequency(training), evaluation)
+
+
+def score_command_frequency(detector, baseline_rows, evaluation):
     if detector.get("type") != "behavioral" or (detector.get("id") != "linux-command-frequency-anomaly" and detector.get("algorithm", {}).get("kind") != "command_frequency"):
         raise ValueError("unsupported behavioral detector definition")
     algorithm = detector["algorithm"]
@@ -98,11 +108,7 @@ def run_detector(detector: dict[str, Any], training: list[dict[str, Any]], evalu
         raise ValueError("evaluation.window_minutes must be between 1 and 1440")
     watchlist = {str(v).lower() for v in detector.get("watchlist", {}).get("executable_names", [])}
 
-    baseline: dict[tuple[str, str], collections.Counter[str]] = collections.defaultdict(collections.Counter)
-    totals: collections.Counter[tuple[str, str]] = collections.Counter()
-    for key, executable, _ in deduplicate(training):
-        baseline[key][executable] += 1
-        totals[key] += 1
+    baseline, totals = decode_counts(baseline_rows, 2, 1)
 
     windows: dict[tuple[tuple[str, str], dt.datetime], collections.Counter[str]] = collections.defaultdict(collections.Counter)
     window_times: dict[tuple[tuple[str, str], dt.datetime], list[dt.datetime]] = collections.defaultdict(list)
@@ -121,7 +127,7 @@ def run_detector(detector: dict[str, Any], training: list[dict[str, Any]], evalu
         evaluation_total = sum(commands.values())
         end = start + dt.timedelta(minutes=window_minutes)
         for executable, count in sorted(commands.items()):
-            prior = baseline[key][executable]
+            prior = baseline[key][(executable,)]
             baseline_share = prior / baseline_total if baseline_total else 0.0
             evaluation_share = count / evaluation_total if evaluation_total else 0.0
             candidates = []

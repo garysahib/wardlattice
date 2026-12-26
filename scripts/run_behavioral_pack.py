@@ -3,6 +3,8 @@
 from __future__ import annotations
 import collections, datetime as dt, json, pathlib, sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+from scripts.behavioral_baseline_state import encode_counts,decode_counts
 def field(e,p):
  v=e
  for part in p.split("."):
@@ -38,12 +40,13 @@ def finding(d,sig,sev,entity,start,end,evidence,why):
  return {"schema_version":"1.0","detector_id":d,"signal":sig,"severity":sev,"entity":entity,
  "window":{"start":start.isoformat().replace("+00:00","Z"),"end":end.isoformat().replace("+00:00","Z")},
  "evidence":evidence,"explanation":why}
+def fit_windows(training):
+ return encode_counts(((req(e,"user.id"),req(e,"host.id")),(req(e,"process.parent.name").lower(),req(e,"process.name").lower())) for e in dedupe(training))
 def windows(d,training,evaluation):
+ return score_windows(d,fit_windows(training),evaluation)
+def score_windows(d,baseline_rows,evaluation):
  cfg=d["algorithm"];minimum=int(cfg["minimum_baseline_observations"]);shells={x.lower() for x in cfg["shell_executables"]}
- base=collections.defaultdict(collections.Counter);totals=collections.Counter()
- for e in dedupe(training):
-  key=(req(e,"user.id"),req(e,"host.id"));pair=(req(e,"process.parent.name").lower(),req(e,"process.name").lower())
-  base[key][pair]+=1;totals[key]+=1
+ base,totals=decode_counts(baseline_rows,2,2)
  out=[]
  for e in dedupe(evaluation):
   key=(req(e,"user.id"),req(e,"host.id"));parent=req(e,"process.parent.name").lower();child=req(e,"process.name").lower()
@@ -73,13 +76,14 @@ def identity(d,training,evaluation):
     t1,t2,{"sequence_events":2,"elapsed_seconds":int((t2-t1).total_seconds()),"correlation_key":"identity.target.id"},
     "A service principal credential was added and a privileged role assignment followed within the configured correlation window. Review both actors and the application owner."))
  return out
+def fit_cloud(training):
+ return encode_counts(((req(e,"cloud.actor.id"),),(req(e,"cloud.api.operation"),)) for e in dedupe(training) if field(e,"event.outcome")=="success")
 def cloud(d,training,evaluation):
+ return score_cloud(d,fit_cloud(training),evaluation)
+def score_cloud(d,baseline_rows,evaluation):
  c=d["algorithm"];minbase=int(c["minimum_baseline_events"]);mincount=int(c["minimum_evaluation_count"]);mult=float(c["spike_multiplier"]);mins=int(c["window_minutes"])
  if not 1<=mins<=1440:raise ValueError("window_minutes must be between 1 and 1440")
- base=collections.defaultdict(collections.Counter);tot=collections.Counter()
- for e in dedupe(training):
-  if field(e,"event.outcome")!="success":continue
-  actor=req(e,"cloud.actor.id");op=req(e,"cloud.api.operation");base[actor][op]+=1;tot[actor]+=1
+ base,tot=decode_counts(baseline_rows,1,1)
  groups=collections.defaultdict(collections.Counter)
  for e in dedupe(evaluation):
   if field(e,"event.outcome")!="success":continue
@@ -87,29 +91,31 @@ def cloud(d,training,evaluation):
   start=dt.datetime.fromtimestamp((int(t.timestamp())//width)*width,tz=dt.timezone.utc);groups[(actor,start)][op]+=1
  out=[]
  for (actor,start),ops in groups.items():
-  n=tot[actor];evaln=sum(ops.values())
+  n=tot[(actor,)];evaln=sum(ops.values())
   if n<minbase:continue
   for op,count in ops.items():
-   prior=base[actor][op];bs=prior/n;es=count/evaln
+   prior=base[(actor,)][(op,)];bs=prior/n;es=count/evaln
    if count>=mincount and bs>0 and es>=bs*mult:
     out.append(finding(d["id"],"cloud_api_operation_burst","high",{"cloud_actor_id":actor,"api_operation":op},
      start,start+dt.timedelta(minutes=mins),{"baseline_events":n,"baseline_operation_count":prior,"evaluation_operation_count":count,"baseline_share":round(bs,8),"evaluation_share":round(es,8)},
      "A successful cloud API operation's share exceeded its historical actor-specific share by the configured multiplier in a bounded window."))
  return out
+def fit_ai(training):
+ return encode_counts(((req(e,"ai.agent.id"),),(req(e,"ai.agent.tool.name").lower(),)) for e in dedupe(training))
 def ai(d,training,evaluation):
+ return score_ai(d,fit_ai(training),evaluation)
+def score_ai(d,baseline_rows,evaluation):
  c=d["algorithm"];minimum=int(c["minimum_baseline_invocations"]);risky={x.lower() for x in c["sensitive_risk_classes"]}
- base=collections.defaultdict(collections.Counter);tot=collections.Counter()
- for e in dedupe(training):
-  agent=req(e,"ai.agent.id");tool=req(e,"ai.agent.tool.name").lower();base[agent][tool]+=1;tot[agent]+=1
+ base,tot=decode_counts(baseline_rows,1,1)
  out=[]
  for e in dedupe(evaluation):
   agent=req(e,"ai.agent.id");tool=req(e,"ai.agent.tool.name").lower();risk=req(e,"ai.agent.tool.risk");t=timestamp(e)
   if isinstance(risk,str) and risk.lower() in risky:
    out.append(finding(d["id"],"sensitive_tool_invocation","critical",{"agent_id":agent,"tool_name":tool,"tool_risk":risk.lower()},t,t+dt.timedelta(seconds=1),
-    {"baseline_invocations":tot[agent],"tool_baseline_count":base[agent][tool]},"The agent invoked a tool classified by the governed adapter as sensitive. This classification is a risk signal, not proof of abuse."))
-  elif tot[agent]>=minimum and base[agent][tool]==0:
+    {"baseline_invocations":tot[(agent,)],"tool_baseline_count":base[(agent,)][(tool,)]},"The agent invoked a tool classified by the governed adapter as sensitive. This classification is a risk signal, not proof of abuse."))
+  elif tot[(agent,)]>=minimum and base[(agent,)][(tool,)]==0:
    out.append(finding(d["id"],"novel_tool_invocation","medium",{"agent_id":agent,"tool_name":tool,"tool_risk":str(risk or "unclassified")},t,t+dt.timedelta(seconds=1),
-    {"baseline_invocations":tot[agent],"tool_baseline_count":0},"The agent invoked a tool absent from its mature training baseline; validate tool inventory, policy, and workload change context."))
+    {"baseline_invocations":tot[(agent,)],"tool_baseline_count":0},"The agent invoked a tool absent from its mature training baseline; validate tool inventory, policy, and workload change context."))
  return out
 RUNNERS={"windows-process-lineage-novelty":windows,"identity-service-principal-escalation-sequence":identity,"cloud-api-operation-burst":cloud,"ai-agent-sensitive-tool-behavior":ai}
 def load(path):

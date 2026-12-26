@@ -26,7 +26,7 @@ W06 adds [unified read-only orchestration](../../defense/security-orchestration.
 ## Behavioral detection platform
 
 - [x] W07 — Unified YAML behavioral engine (experimental bounded batch registry; runtime conformance outstanding)
-- [ ] W08 — Persistent baseline management
+- [x] W08 — Persistent baseline management (experimental immutable candidate snapshots; governed activation and live validation outstanding)
 - [ ] W09 — Streaming detection and event-time handling
 - [ ] W10 — Behavioral algorithm library
 - [ ] W11 — Cross-domain behavioral detectors
@@ -35,7 +35,7 @@ W06 adds [unified read-only orchestration](../../defense/security-orchestration.
 - [ ] W14 — Governed adaptive learning
 - [ ] W15 — Scalability and runtime validation
 
-W07 unifies the five existing behavioral algorithms under one [registered YAML replay boundary](../../behavioral/README.md#unified-yaml-engine-experimental-batch-reference), preserving legacy CLI finding formats and validating algorithm scopes, parameters and separated chronological datasets. Persistent state and streaming remain separate milestones.
+W07 unifies the five existing behavioral algorithms under one [registered YAML replay boundary](../../behavioral/README.md#unified-yaml-engine-experimental-batch-reference), preserving legacy CLI finding formats and validating algorithm scopes, parameters and separated chronological datasets. W08 adds [persistent candidate baselines](../../behavioral/README.md#persistent-candidate-baselines-experimental-offline-reference) with explicit tenant/source/configuration binding, minimized count state, authenticated immutable snapshots and read-only offline replay. Streaming and governed promotion remain separate milestones.
 
 ## Agentic MDR
 

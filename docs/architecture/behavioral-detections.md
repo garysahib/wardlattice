@@ -36,3 +36,14 @@ The [cross-domain behavioral starter pack](../detection-packs/cross-domain-behav
 ## Unified execution entry point
 
 The [unified YAML registry](../../behavioral/README.md#unified-yaml-engine-experimental-batch-reference) dispatches the five existing algorithms through a shared bounded input and validation boundary while preserving detector-specific legacy finding shapes. Strict algorithm parameter and scope validation, non-overlapping chronological training/evaluation and deterministic fixture parity precede persistent baseline and streaming work. No dynamic code or runtime qualification is inferred.
+
+## Persistent candidate state
+
+The [persistent candidate baseline reference](../../behavioral/README.md#persistent-candidate-baselines-experimental-offline-reference)
+separates fitting and scoring for the four stateful algorithms, retains
+minimized aggregate counts rather than full training records, and binds
+immutable snapshots to explicit tenant, source, detector configuration and
+key. Offline replay selects an exact candidate and never updates it. Event ID
+and time-boundary checks are strict in persistent mode. Candidate snapshots
+are not active or approved models; independent approval, governed activation,
+rotation, retention, streaming state and production validation are later work.
