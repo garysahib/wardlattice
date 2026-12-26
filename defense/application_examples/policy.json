@@ -1,0 +1,163 @@
+{
+  "record_type": "application_identity_policy",
+  "contract_version": "1.0",
+  "tenant_id": "lab-enterprise",
+  "policy_id": "synthetic-app-membership",
+  "minimum_groups": 2,
+  "sources": [
+    {
+      "source_id": "deployment-authority",
+      "independence_group": "deployment-authority",
+      "max_age_seconds": 600,
+      "allowed_pairs": [
+        {
+          "application": {
+            "namespace": "enterprise.lab",
+            "kind": "application"
+          },
+          "member": {
+            "namespace": "k8s.lab.cluster-a",
+            "kind": "workload"
+          }
+        },
+        {
+          "application": {
+            "namespace": "enterprise.lab",
+            "kind": "application"
+          },
+          "member": {
+            "namespace": "k8s.lab.cluster-a",
+            "kind": "service"
+          }
+        },
+        {
+          "application": {
+            "namespace": "enterprise.lab",
+            "kind": "application"
+          },
+          "member": {
+            "namespace": "registry.lab",
+            "kind": "artifact"
+          }
+        },
+        {
+          "application": {
+            "namespace": "enterprise.lab",
+            "kind": "application"
+          },
+          "member": {
+            "namespace": "aws.lab.uswest2",
+            "kind": "cloud_compute"
+          }
+        },
+        {
+          "application": {
+            "namespace": "enterprise.lab",
+            "kind": "application"
+          },
+          "member": {
+            "namespace": "dns.lab",
+            "kind": "domain"
+          }
+        },
+        {
+          "application": {
+            "namespace": "enterprise.lab",
+            "kind": "application"
+          },
+          "member": {
+            "namespace": "identity.lab",
+            "kind": "service_identity"
+          }
+        },
+        {
+          "application": {
+            "namespace": "enterprise.lab",
+            "kind": "application"
+          },
+          "member": {
+            "namespace": "ai.lab",
+            "kind": "ai_tool"
+          }
+        }
+      ]
+    },
+    {
+      "source_id": "service-catalog",
+      "independence_group": "service-catalog",
+      "max_age_seconds": 600,
+      "allowed_pairs": [
+        {
+          "application": {
+            "namespace": "enterprise.lab",
+            "kind": "application"
+          },
+          "member": {
+            "namespace": "k8s.lab.cluster-a",
+            "kind": "workload"
+          }
+        },
+        {
+          "application": {
+            "namespace": "enterprise.lab",
+            "kind": "application"
+          },
+          "member": {
+            "namespace": "k8s.lab.cluster-a",
+            "kind": "service"
+          }
+        },
+        {
+          "application": {
+            "namespace": "enterprise.lab",
+            "kind": "application"
+          },
+          "member": {
+            "namespace": "registry.lab",
+            "kind": "artifact"
+          }
+        },
+        {
+          "application": {
+            "namespace": "enterprise.lab",
+            "kind": "application"
+          },
+          "member": {
+            "namespace": "aws.lab.uswest2",
+            "kind": "cloud_compute"
+          }
+        },
+        {
+          "application": {
+            "namespace": "enterprise.lab",
+            "kind": "application"
+          },
+          "member": {
+            "namespace": "dns.lab",
+            "kind": "domain"
+          }
+        },
+        {
+          "application": {
+            "namespace": "enterprise.lab",
+            "kind": "application"
+          },
+          "member": {
+            "namespace": "identity.lab",
+            "kind": "service_identity"
+          }
+        },
+        {
+          "application": {
+            "namespace": "enterprise.lab",
+            "kind": "application"
+          },
+          "member": {
+            "namespace": "ai.lab",
+            "kind": "ai_tool"
+          }
+        }
+      ]
+    }
+  ]
+}

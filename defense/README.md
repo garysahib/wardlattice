@@ -15,6 +15,8 @@ The [adaptive learning reference](adaptive-learning.md) independently evaluates 
 
 The [enterprise asset discovery reference](asset-discovery.md) reconciles normalized inventory exports into an offline asset graph, with source/slice coverage, freshness, conflicts and prior-bundle comparison. It is a prerequisite for future telemetry assurance and is not yet connected to the response authorization path.
 
+The [cross-source application identity reference](application-identity.md) associates exact observed assets with canonical applications through separately scoped, attributed membership claims, preserving unresolved or conflicting evidence.
+
 ## Quick start: synthetic examples
 
 From the repository root, install the existing pinned dependencies from `requirements-ci.txt` in a virtual environment. No new dependencies are required.
@@ -98,3 +100,4 @@ python -m unittest discover -s tests -p 'test_defense_simulation.py' -v
 The existing CI unit-test discovery includes this suite. It covers valid simulation paths, separate threat/action risk, hard prohibitions, independent approval, exact input/digest binding, invalid and expired records, stale context, scope mismatch, unknown targets, malformed JSON, blocked live mode and explicit no-execution output. This is synthetic reference evidence, not production conformance.
 
 See the [autonomous defense roadmap](../docs/architecture/autonomous-defense-roadmap.md) for the remaining stages.
+

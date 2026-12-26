@@ -1,0 +1,128 @@
+{
+  "record_type": "application_identity_claims",
+  "contract_version": "1.0",
+  "tenant_id": "lab-enterprise",
+  "graph_id": "2b39449980490222134c213000d47bd45f0101a4a0f71315dee8988966d145ff",
+  "bundle_id": "synthetic-app-memberships",
+  "claims": [
+    {
+      "application": {
+        "tenant_id": "lab-enterprise",
+        "namespace": "enterprise.lab",
+        "kind": "application",
+        "native_id": "synthetic-payments-application"
+      },
+      "member": {
+        "tenant_id": "lab-enterprise",
+        "namespace": "k8s.lab.cluster-a",
+        "kind": "workload",
+        "native_id": "synthetic-deployment-uid-01"
+      },
+      "source_id": "deployment-authority",
+      "evidence_id": "deployment-authority-workload",
+      "observed_at": "2026-12-25T12:00:00Z"
+    },
+    {
+      "application": {
+        "tenant_id": "lab-enterprise",
+        "namespace": "enterprise.lab",
+        "kind": "application",
+        "native_id": "synthetic-payments-application"
+      },
+      "member": {
+        "tenant_id": "lab-enterprise",
+        "namespace": "k8s.lab.cluster-a",
+        "kind": "workload",
+        "native_id": "synthetic-deployment-uid-01"
+      },
+      "source_id": "service-catalog",
+      "evidence_id": "service-catalog-workload",
+      "observed_at": "2026-12-25T12:00:00Z"
+    },
+    {
+      "application": {
+        "tenant_id": "lab-enterprise",
+        "namespace": "enterprise.lab",
+        "kind": "application",
+        "native_id": "synthetic-payments-application"
+      },
+      "member": {
+        "tenant_id": "lab-enterprise",
+        "namespace": "registry.lab",
+        "kind": "artifact",
+        "native_id": "sha256:synthetic-image-01"
+      },
+      "source_id": "deployment-authority",
+      "evidence_id": "deployment-authority-artifact",
+      "observed_at": "2026-12-25T12:00:00Z"
+    },
+    {
+      "application": {
+        "tenant_id": "lab-enterprise",
+        "namespace": "enterprise.lab",
+        "kind": "application",
+        "native_id": "synthetic-payments-application"
+      },
+      "member": {
+        "tenant_id": "lab-enterprise",
+        "namespace": "registry.lab",
+        "kind": "artifact",
+        "native_id": "sha256:synthetic-image-01"
+      },
+      "source_id": "service-catalog",
+      "evidence_id": "service-catalog-artifact",
+      "observed_at": "2026-12-25T12:00:00Z"
+    },
+    {
+      "application": {
+        "tenant_id": "lab-enterprise",
+        "namespace": "enterprise.lab",
+        "kind": "application",
+        "native_id": "synthetic-payments-application"
+      },
+      "member": {
+        "tenant_id": "lab-enterprise",
+        "namespace": "k8s.lab.cluster-a",
+        "kind": "service",
+        "native_id": "synthetic-service-uid-01"
+      },
+      "source_id": "deployment-authority",
+      "evidence_id": "deployment-authority-service",
+      "observed_at": "2026-12-25T12:00:00Z"
+    },
+    {
+      "application": {
+        "tenant_id": "lab-enterprise",
+        "namespace": "enterprise.lab",
+        "kind": "application",
+        "native_id": "synthetic-payments-application"
+      },
+      "member": {
+        "tenant_id": "lab-enterprise",
+        "namespace": "ai.lab",
+        "kind": "ai_tool",
+        "native_id": "synthetic-tool-01"
+      },
+      "source_id": "deployment-authority",
+      "evidence_id": "deployment-authority-ai_tool",
+      "observed_at": "2026-12-25T12:00:00Z"
+    },
+    {
+      "application": {
+        "tenant_id": "lab-enterprise",
+        "namespace": "enterprise.lab",
+        "kind": "application",
+        "native_id": "synthetic-payments-application"
+      },
+      "member": {
+        "tenant_id": "lab-enterprise",
+        "namespace": "ai.lab",
+        "kind": "ai_tool",
+        "native_id": "synthetic-tool-01"
+      },
+      "source_id": "service-catalog",
+      "evidence_id": "service-catalog-ai_tool",
+      "observed_at": "2026-12-25T12:00:00Z"
+    }
+  ]
+}
