@@ -55,3 +55,49 @@ Install dependencies from `requirements-ci.txt`. Output is a JSON array conformi
 ## Limitations and next steps
 
 This batch engine does not provide streaming state storage, sliding windows, late-event correction, distributed aggregation, identity resolution, process lineage scoring, or SIEM runtime parity. Those require separate designs and adopter-specific validation. Real telemetry validation is documented in [the adopter validation guide](../docs/adoption/behavioral-telemetry-validation.md). Synthetic replay is necessary but insufficient.
+
+## Unified YAML engine (experimental batch reference)
+
+Use the common entry point for all registered algorithms:
+
+```bash
+python scripts/run_behavioral.py \
+  --detector behavioral/detectors/endpoint/linux/command_frequency/detector.yaml \
+  --training tests/behavioral/fixtures/command-frequency-training.jsonl \
+  --evaluation tests/behavioral/fixtures/command-frequency-evaluation.jsonl \
+  --output build/behavioral/findings.json
+```
+
+The static registry dispatches on `algorithm.kind`: `command_frequency`,
+`parent_child_novelty`, `identity_sequence`, `api_operation_burst`, and
+`agent_tool_behavior`. A YAML file configures a registered algorithm; it
+cannot import code, execute commands or introduce an arbitrary expression.
+Existing reserved detector IDs cannot be reassigned to different algorithms.
+Additional detector IDs can reuse a registered algorithm with validated
+parameters, scope, event family and required fields. Legacy Linux definitions
+without a kind still resolve to command frequency. Both prior CLI scripts
+delegate to the common engine while retaining their original algorithm-family
+restriction and finding arrays. The legacy lower-level algorithm functions
+remain available for fixture parity, but the unified engine is the validation
+boundary for new integrations.
+
+The engine checks algorithm-specific parameter bounds, exact currently
+implemented scope and event semantics, domain, lifecycle and approved
+offline-baseline metadata; unsupported configurations fail closed instead of
+silently ignoring requested scope. It rejects duplicate YAML/JSON keys,
+YAML aliases, non-finite numeric values, invalid event shape, overlapping
+training/evaluation event IDs and training timestamps at or after evaluation.
+The identity sequence algorithm is stateless and requires an empty training
+file. Linux permits optional IDs as before; no reliable cross-dataset ID
+overlap check is possible when a source omits them. The new entry point
+keeps output identifiers, evidence and explanation compatible with the
+existing finding schemas and additionally validates the generic finding
+shape. Catalog governance and adoption/runtime conformance remain separate.
+
+Bounds are 64 KiB for a detector, 8 MiB and 4,096 events per input batch,
+and 12,288 findings. This intentionally conservative offline limit is not a
+production throughput target. Adopters must supply tenant-isolated normalized
+event batches and independently approved training data; this registry does
+not establish source authenticity, baseline approval, contamination resistance
+or SIEM runtime parity. Persistent baseline lifecycle, streaming event time,
+additional algorithms and performance validation are future stages.

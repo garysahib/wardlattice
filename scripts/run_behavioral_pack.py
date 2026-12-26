@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Offline replay for cross-domain behavioral detectors."""
 from __future__ import annotations
-import argparse, collections, datetime as dt, json, pathlib, sys
-import jsonschema, yaml
+import collections, datetime as dt, json, pathlib, sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def field(e,p):
  v=e
@@ -123,16 +122,7 @@ def load(path):
   rows.append(x)
  return rows
 def main():
- p=argparse.ArgumentParser(description=__doc__);p.add_argument("--detector",required=True,type=pathlib.Path);p.add_argument("--training",required=True,type=pathlib.Path);p.add_argument("--evaluation",required=True,type=pathlib.Path);p.add_argument("--output",required=True,type=pathlib.Path);a=p.parse_args()
- try:
-  path=(ROOT/a.detector).resolve()
-  if not path.is_relative_to(ROOT):raise ValueError("detector path escapes repository")
-  d=yaml.safe_load(path.read_text());schema=json.loads((ROOT/"behavioral/schemas/cross-domain-detector.schema.json").read_text());fs=json.loads((ROOT/"behavioral/schemas/cross-domain-finding.schema.json").read_text())
-  jsonschema.validate(d,schema);fn=RUNNERS.get(d["id"])
-  if fn is None:raise ValueError(f"unsupported detector: {d['id']}")
-  findings=fn(d,load(a.training),load(a.evaluation))
-  for item in findings:jsonschema.validate(item,fs)
-  a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_text(json.dumps(findings,indent=2)+"\n")
-  print(f"{d['id']}: {len(findings)} finding(s)");return 0
- except Exception as e:print(f"ERROR: {e}",file=sys.stderr);return 1
+ sys.path.insert(0,str(ROOT))
+ from behavioral.engine import main as unified_main
+ return unified_main({"parent_child_novelty","identity_sequence","api_operation_burst","agent_tool_behavior"})
 if __name__=="__main__":raise SystemExit(main())
