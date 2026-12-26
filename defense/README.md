@@ -17,6 +17,8 @@ The [enterprise asset discovery reference](asset-discovery.md) reconciles normal
 
 The [cross-source application identity reference](application-identity.md) associates exact observed assets with canonical applications through separately scoped, attributed membership claims, preserving unresolved or conflicting evidence.
 
+The [unified application security orchestration reference](security-orchestration.md) recomputes application coverage, change-triggered threat review and continuous risk review in a config-bound, transactional read-only local cycle.
+
 ## Quick start: synthetic examples
 
 From the repository root, install the existing pinned dependencies from `requirements-ci.txt` in a virtual environment. No new dependencies are required.
