@@ -1,0 +1,29 @@
+id: gateway-route-class-shift-behavioral
+type: behavioral
+name: Gateway route class distribution shift
+version: '1.0'
+status: experimental
+domain: edge
+input:
+  event_families:
+  - behavioral_categorical_activity
+  required_fields:
+  - '@timestamp'
+  - event.id
+  - behavior.domain
+  - behavior.entity.id
+  - behavior.entity.type
+  - behavior.feature.name
+  - behavior.feature.type
+algorithm:
+  kind: categorical_distribution_shift
+  profile:
+    entity_type: gateway_service
+    feature_type: route_class
+  scope:
+  - behavior.entity.id
+  - behavior.feature.name
+  window_minutes: 15
+  minimum_baseline_observations: 30
+  minimum_evaluation_observations: 10
+  minimum_total_variation: 0.6
