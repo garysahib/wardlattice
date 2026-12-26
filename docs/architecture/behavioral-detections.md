@@ -47,3 +47,13 @@ key. Offline replay selects an exact candidate and never updates it. Event ID
 and time-boundary checks are strict in persistent mode. Candidate snapshots
 are not active or approved models; independent approval, governed activation,
 rotation, retention, streaming state and production validation are later work.
+
+## Event-time reference
+
+The [bounded event-time session](../../behavioral/README.md#event-time-session-experimental-bounded-stream-reference)
+uses independently supplied monotonic watermarks, stable event IDs, bounded
+out-of-order buffering, native tumbling windows, and cross-watermark identity
+sequence lookahead. It rejects newly arriving late/conflicting events rather
+than altering closed findings. Candidate baselines are selected explicitly;
+no online fitting occurs. It is an offline single-source reference, not a
+broker integration or durable/distributed stream processor.

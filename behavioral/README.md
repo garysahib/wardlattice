@@ -164,3 +164,69 @@ snapshots. The store is bounded to 1,024 snapshots, each within the same
 offline 4,096-event/8 MiB contract as the unified engine. Identity sequences
 are stateless and cannot be fitted. This reference does not establish
 multi-process production scale or live SIEM conformance.
+
+## Event-time session (experimental bounded stream reference)
+
+`scripts/behavioral_stream.py` provides a finite in-memory, single-source
+event-time session; `scripts/run_behavioral_stream.py` replays a JSONL command
+file through that session. It does not connect to a live broker, schedule
+itself, establish delivery completeness or offer production stream processing.
+The four stateful algorithms require the exact persistent candidate snapshot
+from W08, selected by the adopter; the identity sequence is stateless and
+requires no baseline database. Evaluation never modifies a candidate.
+
+A source transport independently supplies monotonic event-time watermarks.
+For a watermark W, timestamps strictly before W are closed, while an event
+at W is still admissible. Events can arrive out of order before their time
+closes; events cannot advance the watermark. Late new events and conflicting
+duplicate IDs fail closed rather than silently reopening a finalized window.
+An exact duplicate is ignored even after close. Control of watermark
+advancement must remain with the trusted transport, not telemetry or an
+agent being monitored. Far-future timestamps are denied using a bounded
+lead from the current watermark (24 hours by default, configurable up to
+7 days). This is not automatic clock-skew correction.
+
+Linux and cloud use their native configured UTC tumbling windows. Windows
+lineage and AI tools score individual records but the reference buffers them
+in one-minute windows. Identity sequences retain a bounded event-time
+lookahead across window boundaries: a first event finalizes only after the
+watermark is strictly beyond the inclusive configured sequence horizon.
+Records are ordered by event time and stable event ID for deterministic
+ties. Closed pending records are discarded. The session retains an in-memory
+ID and content digest receipt index until the finite session ends, and
+buffers only required algorithm fields, avoiding raw command arguments.
+Normalized entity names and event IDs still require protection. A supplied
+source binding must match the session; the reference does not authenticate
+the transport or verify that its normalized events belong to it.
+
+Example JSONL commands (one complete object per line; demonstrate watermark
+format rather than a complete detector dataset):
+
+```jsonl
+{"type":"event","event":{"@timestamp":"2026-12-25T12:05:00Z","event":{"id":"example-1"},"user":{"name":"user-pseudo-1"},"host":{"name":"host-pseudo-1"},"process":{"name":"bash"}}}
+{"type":"watermark","timestamp":"2026-12-25T13:00:00Z"}
+```
+
+Using the earlier approved Linux candidate and secret configuration:
+
+```bash
+python scripts/run_behavioral_stream.py \
+  --detector behavioral/detectors/endpoint/linux/command_frequency/detector.yaml \
+  --tenant example-tenant --source-binding example-source \
+  --database build/baseline.sqlite --snapshot SNAPSHOT_ID \
+  --start-watermark 2026-12-25T12:00:00Z \
+  --commands input-commands.jsonl --output build/stream-result.json
+```
+
+The CLI rejects the whole replay on malformed/late/conflicting commands or
+unfinalized pending events at EOF, so a final watermark must be supplied
+explicitly. Its report includes scoped detector/snapshot identifiers, counts,
+final watermark and existing behavioral finding arrays. An existing output
+file cannot be overwritten. Bounds are 4,096 unique events and 8 MiB of
+accepted input for the entire session, 8,192 watermark advances via the API,
+and the common input/finding limits for CLI replays. The fixed session
+receipt budget is deliberately not evicted silently. There is no durable
+checkpoint, automatic restart, broker integration, cross-source ordering,
+distributed backpressure, late-event correction or exactly-once delivery.
+Real transport validation and distributed/performance qualification remain
+outstanding.
