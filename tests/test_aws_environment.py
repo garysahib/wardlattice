@@ -304,3 +304,50 @@ class EnvironmentTests(unittest.TestCase):
             with patch.dict(os.environ, {"WARDLATTICE_FINGERPRINT_KEY": KEY.decode()}), redirect_stdout(output):
                 self.assertEqual(cli.main(), 0)
             self.assertEqual(json.loads(output.getvalue())["streams"]["aws_security_group"]["status"], "collected")
+
+    def test_nat_gateway_pagination_and_drift(self):
+        aws = AWS()
+        row = {"NatGatewayId": "nat-aaaaaaaa", "VpcId": VPC["VpcId"],
+               "SubnetId": "subnet-aaaaaaaa", "ConnectivityType": "public",
+               "State": "available", "AvailabilityMode": "zonal",
+               "NatGatewayAddresses": [{"PublicIp": "192.0.2.7"}], "FailureMessage": "private-detail"}
+        pages = [{"NatGateways": [], "NextToken": "nat-cursor"}, {"NatGateways": [row]}]
+        def describe(**kwargs):
+            aws.calls.append(kwargs)
+            return pages.pop(0)
+        aws.describe_nat_gateways = describe
+        item = cr("nat_gateway")
+        item["status"]["natGatewayID"] = row["NatGatewayId"]
+        item["status"]["ackResourceMetadata"]["arn"] = f"arn:aws:ec2:{REGION}:{OWNER}:natgateway/nat-aaaaaaaa"
+        item["spec"] = {"vpcID": row["VpcId"], "subnetID": row["SubnetId"],
+                        "connectivityType": "private", "availabilityMode": "zonal"}
+        result = self.poll(aws, Kube([page(item)]), ("nat_gateway",), profile=PROFILE)
+        self.assertEqual(result["streams"]["aws_nat_gateway"]["status"], "collected")
+        self.assertEqual(aws.calls, [{"MaxResults": 100}, {"MaxResults": 100, "NextToken": "nat-cursor"}])
+        current = self.read("comparison_nat_gateway")[0]["current"]
+        self.assertEqual(current["differing_fields"], ["connectivity_type"])
+        self.assertEqual(current["unknown_or_review"], [])
+        self.assertNotIn(b"192.0.2.7", self.db.read_bytes())
+        self.assertNotIn(b"private-detail", self.db.read_bytes())
+
+    def test_regional_nat_gateway_and_failure(self):
+        aws = AWS()
+        row = {"NatGatewayId": "nat-aaaaaaaa", "VpcId": VPC["VpcId"],
+               "ConnectivityType": "public", "State": "pending", "AvailabilityMode": "regional"}
+        aws.describe_nat_gateways = lambda **kwargs: {"NatGateways": [row]}
+        item = cr("nat_gateway")
+        item["status"]["natGatewayID"] = row["NatGatewayId"]
+        item["spec"] = {"vpcID": row["VpcId"], "connectivityType": "public", "availabilityMode": "regional"}
+        self.poll(aws, Kube([page(item)]), ("nat_gateway",), profile=PROFILE)
+        current = self.read("comparison_nat_gateway")[0]["current"]
+        self.assertEqual(current["differing_fields"], [])
+        self.assertEqual(current["unknown_or_review"], ["nat_gateway_state_not_available"])
+        for change in ({"State": "bogus"}, {"VpcId": "subnet-aaaaaaaa"}, {"ConnectivityType": "bogus"}):
+            aws.describe_nat_gateways = lambda **kwargs: {"NatGateways": [{**row, **change}]}
+            result = self.poll(aws, kinds=("nat_gateway",), at=T2, profile=PROFILE)
+            self.assertEqual(result["streams"]["aws_nat_gateway"]["status"], "unavailable")
+            self.assertEqual(result["bundle"]["batches"][0]["coverage"], "unknown")
+        aws.owner = "111111111111"
+        result = self.poll(aws, kinds=("nat_gateway",), at=T3, profile=PROFILE)
+        self.assertEqual(result["streams"]["aws_nat_gateway"]["status"], "unavailable")
+        self.assertEqual(len(self.read("aws_nat_gateway")), 1)

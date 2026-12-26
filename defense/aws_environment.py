@@ -9,11 +9,12 @@ from defense.discovery import require, asset_id, reconcile
 from defense.engine import ContractError, digest
 from defense.inventory_adapters import identifier
 
-EC2_PREFIX = {"vpc": "vpc", "subnet": "subnet", "route_table": "rtb", "security_group": "sg", "internet_gateway": "igw"}
+EC2_PREFIX = {"vpc": "vpc", "subnet": "subnet", "route_table": "rtb", "security_group": "sg", "internet_gateway": "igw", "nat_gateway": "nat"}
 ACK = {"vpc": ("ec2.services.k8s.aws", "v1alpha1", "vpcs", "VPC"),
        "subnet": ("ec2.services.k8s.aws", "v1alpha1", "subnets", "Subnet"),
        "security_group": ("ec2.services.k8s.aws", "v1alpha1", "securitygroups", "SecurityGroup"),
        "internet_gateway": ("ec2.services.k8s.aws", "v1alpha1", "internetgateways", "InternetGateway"),
+       "nat_gateway": ("ec2.services.k8s.aws", "v1alpha1", "natgateways", "NATGateway"),
        "route_table": ("ec2.services.k8s.aws", "v1alpha1", "routetables", "RouteTable"),
        "bucket": ("s3.services.k8s.aws", "v1alpha1", "buckets", "Bucket")}
 PAB = {"blockPublicACLs": "BlockPublicAcls", "ignorePublicACLs": "IgnorePublicAcls",
@@ -53,6 +54,13 @@ def _flags(values, direct=False):
 
 
 def _aws_page(clients, scope, kind, token):
+    if kind == "nat_gateway":
+        # DescribeNatGateways is account scoped and has no owner-id filter.
+        kwargs = {"MaxResults": 100}
+        if token:
+            kwargs["NextToken"] = token
+        result = object_value(clients["ec2"].describe_nat_gateways(**kwargs))
+        return result.get("NatGateways"), result.get("NextToken")
     if kind in EC2_PREFIX:
         kwargs = {"MaxResults": 100, "Filters": [{"Name": "owner-id", "Values": [scope["account_id"]]}]}
         if token:
@@ -99,6 +107,24 @@ def _permission_fingerprint(secret, scope, asset, direction, permissions):
     return fingerprint(secret, ["aws-security-group-v1", scope, asset, direction, sorted(set(canonical))])
 
 
+def _nat_settings(scope, values, direct=False):
+    """Project only reported identifiers and settings; omit addresses and messages."""
+    fields = (("vpc_id", "VpcId", "vpcID", "vpc"),
+              ("subnet_id", "SubnetId", "subnetID", "subnet"))
+    data = {}
+    for name, aws_field, ack_field, resource in fields:
+        value = values.get(aws_field if direct else ack_field)
+        data[name] = None if value is None else _identity(scope, resource, value)["native_id"]
+    for name, aws_field, ack_field, allowed in (
+        ("connectivity_type", "ConnectivityType", "connectivityType", ("public", "private")),
+        ("availability_mode", "AvailabilityMode", "availabilityMode", ("regional", "zonal")),
+    ):
+        value = values.get(aws_field if direct else ack_field)
+        require(value is None or value in allowed, "invalid_nat_gateway_setting")
+        data[name] = value
+    return data
+
+
 def _direct_item(clients, scope, kind, item, secret=None):
     object_value(item)
     if kind == "vpc":
@@ -126,6 +152,12 @@ def _direct_item(clients, scope, kind, item, secret=None):
                 and entry["IpProtocol"] for entry in permissions), "invalid_security_group_permissions")
             data[direction + "_permission_count"] = len(permissions)
             data[direction + "_permission_fingerprint"] = _permission_fingerprint(secret, scope, key, direction, permissions)
+    elif kind == "nat_gateway":
+        key = _identity(scope, kind, item.get("NatGatewayId"))
+        state = item.get("State")
+        require(state in ("pending", "failed", "available", "deleting", "deleted"), "invalid_nat_gateway_state")
+        data = _nat_settings(scope, item, direct=True)
+        data["state"] = state
     elif kind == "internet_gateway":
         require(item.get("OwnerId") == scope["account_id"], "internet_gateway_owner_mismatch")
         key = _identity(scope, kind, item.get("InternetGatewayId"))
@@ -226,6 +258,12 @@ def _controller(item, scope, kind, key):
         record.update(vpc_id=parent, map_public_ip_on_launch=desired)
         if native and metadata.get("arn") and owner and region:
             require(metadata["arn"] == f"arn:aws:ec2:{region}:{owner}:subnet/{native}", "ack_subnet_arn_mismatch")
+    elif kind == "nat_gateway":
+        native = status.get("natGatewayID")
+        record.update(_nat_settings(scope, spec))
+        if native and metadata.get("arn") and owner and region:
+            require(metadata["arn"] == f"arn:aws:ec2:{region}:{owner}:natgateway/{native}",
+                    "ack_nat_gateway_arn_mismatch")
     elif kind == "internet_gateway":
         native = status.get("internetGatewayID")
         require(status.get("ownerID") in (None, scope["account_id"]), "ack_internet_gateway_owner_mismatch")
@@ -284,6 +322,16 @@ def compare_signals(controllers, cloud):
                     unresolved.append(field)
                 elif cr[field] != observation[field]:
                     differences.append(field)
+        elif cr["resource_kind"] == "nat_gateway":
+            for field in ("vpc_id", "subnet_id", "connectivity_type", "availability_mode"):
+                if field == "subnet_id" and cr[field] is None and observation["availability_mode"] == "regional":
+                    continue
+                if cr[field] is None or observation[field] is None:
+                    unresolved.append(field)
+                elif cr[field] != observation[field]:
+                    differences.append(field)
+            if observation["state"] != "available":
+                unresolved.append("nat_gateway_state_not_available")
         elif cr["resource_kind"] == "internet_gateway":
             if cr["vpc_id"] is None:
                 unresolved.append("vpc_id")
