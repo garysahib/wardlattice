@@ -70,7 +70,8 @@ python scripts/run_behavioral.py \
 
 The static registry dispatches on `algorithm.kind`: `command_frequency`,
 `parent_child_novelty`, `identity_sequence`, `api_operation_burst`, and
-`agent_tool_behavior`. A YAML file configures a registered algorithm; it
+`agent_tool_behavior`, `categorical_rarity`, and
+`categorical_distribution_shift`. A YAML file configures a registered algorithm; it
 cannot import code, execute commands or introduce an arbitrary expression.
 Existing reserved detector IDs cannot be reassigned to different algorithms.
 Additional detector IDs can reuse a registered algorithm with validated
@@ -104,7 +105,7 @@ streaming event time, additional algorithms and performance validation are futur
 
 ## Persistent candidate baselines (experimental offline reference)
 
-The baseline store supports the four stateful registered algorithms. It
+The baseline store supports the six stateful registered algorithms. It
 separates fitting from scoring and persists only sufficient aggregate counts
 by the existing detector scope, not raw training events, command arguments,
 or full timestamps per event. Entity and feature identifiers in count rows
@@ -171,7 +172,7 @@ multi-process production scale or live SIEM conformance.
 event-time session; `scripts/run_behavioral_stream.py` replays a JSONL command
 file through that session. It does not connect to a live broker, schedule
 itself, establish delivery completeness or offer production stream processing.
-The four stateful algorithms require the exact persistent candidate snapshot
+The six stateful algorithms require the exact persistent candidate snapshot
 from W08, selected by the adopter; the identity sequence is stateless and
 requires no baseline database. Evaluation never modifies a candidate.
 
@@ -186,7 +187,7 @@ agent being monitored. Far-future timestamps are denied using a bounded
 lead from the current watermark (24 hours by default, configurable up to
 7 days). This is not automatic clock-skew correction.
 
-Linux and cloud use their native configured UTC tumbling windows. Windows
+Linux, cloud and the categorical algorithms use their native configured UTC tumbling windows. Windows
 lineage and AI tools score individual records but the reference buffers them
 in one-minute windows. Identity sequences retain a bounded event-time
 lookahead across window boundaries: a first event finalizes only after the
@@ -230,3 +231,77 @@ checkpoint, automatic restart, broker integration, cross-source ordering,
 distributed backpressure, late-event correction or exactly-once delivery.
 Real transport validation and distributed/performance qualification remain
 outstanding.
+
+## Reusable categorical algorithm library (experimental)
+
+Two reusable algorithm kinds work with an explicitly projected and typed
+categorical event profile, independent of the originating vendor, telemetry
+product, or SIEM. Their direct YAML configurations are validated by the
+unified engine, and both support immutable count snapshots and event-time
+tumbling windows.
+
+- `categorical_rarity`: within a mature entity-specific historical baseline,
+  a category's empirical share must be at or below the configured maximum,
+  and its count in the current window must meet the minimum. Zero prior
+  observations produce `categorical_novelty`; nonzero rare observations
+  produce `categorical_rarity`.
+- `categorical_distribution_shift`: compares baseline and evaluation
+  empirical feature distributions by total variation distance
+  (half the sum of absolute share differences across the union of categories).
+  Distances are 0 for identical distributions and 1 for disjoint
+  distributions. Both baseline and evaluation require minimum observation
+  counts. The threshold is inclusive. These are investigative signals,
+  not evidence of compromise or probability that the entity is malicious.
+
+For both, an adapter must deliberately provide a consistent profile. The
+event contract requires a timestamp, stable event ID, explicit
+`behavior.domain`, `behavior.entity.id`, `behavior.entity.type`,
+`behavior.feature.name` and `behavior.feature.type`. The domain and type
+fields must exactly match the selected detector configuration in **training,
+evaluation, persistent fit/replay and streaming**. Entity and feature
+identifiers are bounded categorical tokens (up to 256 characters, with no
+spaces); their type labels are lowercase bounded identifiers. Do not use
+raw SQL, URLs containing query data, arguments, prompts, secrets or
+unbounded payloads as features. For example, an independently governed
+database adapter may map a pseudonymized principal and a reviewed query
+*class*, not the actual query text. The engine rejects mixed profiles,
+not source authenticity or faulty upstream semantics. Neighboring entities
+and windows are never combined to satisfy sample thresholds.
+
+Example configuration fragment (not a cataloged or validated deployment):
+
+```yaml
+id: example-db-query-class-rarity
+type: behavioral
+name: Database query class rarity
+version: "1.0"
+status: experimental
+domain: database
+input:
+  event_families: [behavioral_categorical_activity]
+  required_fields:
+    - "@timestamp"
+    - event.id
+    - behavior.domain
+    - behavior.entity.id
+    - behavior.entity.type
+    - behavior.feature.name
+    - behavior.feature.type
+algorithm:
+  kind: categorical_rarity
+  profile: {entity_type: principal, feature_type: query_class}
+  scope: [behavior.entity.id, behavior.feature.name]
+  window_minutes: 15
+  minimum_baseline_observations: 30
+  minimum_evaluation_count: 2
+  maximum_baseline_share: 0.01
+```
+
+For `categorical_distribution_shift`, use
+`minimum_evaluation_observations` and `minimum_total_variation` instead of
+the two rarity parameters. These algorithms share minimized baseline state
+and retain existing finding shape; the output exposes only typed entity
+and, for rarity, category identifiers and bounded aggregate evidence.
+Cataloged cross-domain detector packs, source mappings, SIEM integration,
+parameter tuning on labeled representative data and production
+qualification remain separate work.

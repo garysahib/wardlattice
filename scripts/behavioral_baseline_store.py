@@ -68,7 +68,7 @@ def fit(detector, training, scope, dataset_id, key):
     _id(dataset_id)
     kind = validate_detector(detector)
     require(kind in BASELINE_REGISTRY, "stateless_algorithm_has_no_baseline")
-    times, ids = _event_bounds(training, kind, detector["input"]["required_fields"])
+    times, ids = _event_bounds(training, kind, detector["input"]["required_fields"], detector)
     require(times, "empty_baseline_training")
     require(len(ids) == len(training), "baseline_requires_unique_event_ids")
     dd = _digest(detector)
@@ -130,7 +130,7 @@ def replay(detector, artifact, evaluation, scope, key):
     kind = validate_detector(detector)
     require(kind == artifact["algorithm_kind"] and detector["id"] == artifact["detector_id"]
             and _digest(detector) == artifact["detector_digest"], "baseline_detector_binding_mismatch")
-    times, ids = _event_bounds(evaluation, kind, detector["input"]["required_fields"])
+    times, ids = _event_bounds(evaluation, kind, detector["input"]["required_fields"], detector)
     require(len(ids) == len(evaluation), "baseline_requires_unique_event_ids")
     require(not times or timestamp({"@timestamp": artifact["training_end"]}) < min(times),
             "baseline_training_must_precede_evaluation")

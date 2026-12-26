@@ -14,6 +14,11 @@ from scripts.run_behavioral_detection import run_detector, normalize_event, fit_
 from scripts.run_behavioral_pack import (windows, identity, cloud, ai, timestamp, field,
                                         fit_windows, score_windows, fit_cloud, score_cloud, fit_ai, score_ai)
 
+from scripts.behavioral_algorithms import (CATEGORICAL_KINDS, CATEGORICAL_DOMAINS, CATEGORICAL_FIELDS,
+                                           CATEGORICAL_SCOPE, PROFILE_ID, validate_profile_event,
+                                           fit_categorical, score_rarity, score_distribution_shift,
+                                           rarity, distribution_shift)
+
 ROOT = Path(__file__).resolve().parents[1]
 MAX_DETECTOR_BYTES = 64 * 1024
 MAX_DATA_BYTES = 8 * 1024 * 1024
@@ -25,12 +30,16 @@ REGISTRY = {
     "identity_sequence": ("identity", identity, "cross-domain-detector.schema.json", "cross-domain-finding.schema.json"),
     "api_operation_burst": ("cloud", cloud, "cross-domain-detector.schema.json", "cross-domain-finding.schema.json"),
     "agent_tool_behavior": ("ai", ai, "cross-domain-detector.schema.json", "cross-domain-finding.schema.json"),
+    "categorical_rarity": (None, rarity, "cross-domain-detector.schema.json", "cross-domain-finding.schema.json"),
+    "categorical_distribution_shift": (None, distribution_shift, "cross-domain-detector.schema.json", "cross-domain-finding.schema.json"),
 }
 BASELINE_REGISTRY = {
     "command_frequency": (fit_command_frequency, score_command_frequency, 2, 1),
     "parent_child_novelty": (fit_windows, score_windows, 2, 2),
     "api_operation_burst": (fit_cloud, score_cloud, 1, 1),
     "agent_tool_behavior": (fit_ai, score_ai, 1, 1),
+    "categorical_rarity": (fit_categorical, score_rarity, 1, 1),
+    "categorical_distribution_shift": (fit_categorical, score_distribution_shift, 1, 1),
 }
 RESERVED_IDS = {
     "linux-command-frequency-anomaly": "command_frequency",
@@ -147,8 +156,9 @@ def validate_detector(d):
     require(isinstance(kind, str) and kind in REGISTRY
             and RESERVED_IDS.get(d["id"], kind) == kind, "unsupported_or_mismatched_algorithm")
     domain, _, schema, _ = REGISTRY[kind]
-    require(d.get("domain", domain) == domain and (kind == "command_frequency" or "domain" in d),
-            "algorithm_domain_mismatch")
+    require((kind in CATEGORICAL_KINDS and isinstance(d.get("domain"), str) and d["domain"] in CATEGORICAL_DOMAINS)
+            or (domain is not None and d.get("domain", domain) == domain
+                and (kind == "command_frequency" or "domain" in d)), "algorithm_domain_mismatch")
     require(d.get("status") != "deprecated", "deprecated_detector_not_runnable")
     require(1 <= len(d["id"]) <= 128, "invalid_detector_id")
     jsonschema.validate(d, _schema(schema))
@@ -203,6 +213,23 @@ def validate_detector(d):
             _number(alg["spike_multiplier"], 1, 100000)
             _scope(alg["scope"], "cloud.actor.id cloud.api.operation")
             fields, family = "@timestamp event.id event.outcome cloud.actor.id cloud.api.operation", "cloud_control_plane_audit"
+        elif kind in CATEGORICAL_KINDS:
+            common = "kind minimum_baseline_observations window_minutes scope profile "
+            if kind == "categorical_rarity":
+                _exact(alg, common + "minimum_evaluation_count maximum_baseline_share")
+                _int(alg["minimum_evaluation_count"])
+                _number(alg["maximum_baseline_share"], 0, 1)
+            else:
+                _exact(alg, common + "minimum_evaluation_observations minimum_total_variation")
+                _int(alg["minimum_evaluation_observations"])
+                _number(alg["minimum_total_variation"], 0.000001, 1)
+            _int(alg["minimum_baseline_observations"])
+            _int(alg["window_minutes"], 1, 1440)
+            _scope(alg["scope"], CATEGORICAL_SCOPE)
+            _exact(alg["profile"], "entity_type feature_type")
+            require(all(isinstance(v, str) and PROFILE_ID.fullmatch(v) for v in alg["profile"].values()),
+                    "invalid_categorical_profile")
+            fields, family = CATEGORICAL_FIELDS, "behavioral_categorical_activity"
         else:
             _exact(alg, "kind minimum_baseline_invocations sensitive_risk_classes scope")
             _int(alg["minimum_baseline_invocations"])
@@ -214,7 +241,7 @@ def validate_detector(d):
     return kind
 
 
-def _event_bounds(rows, kind, required):
+def _event_bounds(rows, kind, required, detector=None):
     require(isinstance(rows, list) and len(rows) <= MAX_EVENTS, "behavioral_event_limit")
     times, ids = [], set()
     byte_count = 0
@@ -227,6 +254,9 @@ def _event_bounds(rows, kind, required):
         else:
             require(all(isinstance(field(e, f), str) and field(e, f).strip() for f in required),
                     "missing_required_telemetry_field")
+            if kind in CATEGORICAL_KINDS:
+                require(detector is not None, "categorical_detector_binding_required")
+                validate_profile_event(detector, e)
             t, eid = timestamp(e), field(e, "event.id")
         times.append(t)
         if eid is not None:
@@ -239,8 +269,8 @@ def run(detector, training, evaluation, allowed_kinds=None):
     require(allowed_kinds is None or kind in allowed_kinds, "detector_not_supported_by_entrypoint")
     require(kind != "identity_sequence" or training == [], "stateless_sequence_requires_empty_training")
     required = detector["input"]["required_fields"]
-    train_times, train_ids = _event_bounds(training, kind, required)
-    eval_times, eval_ids = _event_bounds(evaluation, kind, required)
+    train_times, train_ids = _event_bounds(training, kind, required, detector)
+    eval_times, eval_ids = _event_bounds(evaluation, kind, required, detector)
     require(not (train_ids & eval_ids), "training_evaluation_event_overlap")
     require(not train_times or not eval_times or max(train_times) < min(eval_times),
             "training_must_precede_evaluation")

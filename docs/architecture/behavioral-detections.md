@@ -57,3 +57,13 @@ sequence lookahead. It rejects newly arriving late/conflicting events rather
 than altering closed findings. Candidate baselines are selected explicitly;
 no online fitting occurs. It is an offline single-source reference, not a
 broker integration or durable/distributed stream processor.
+
+## Reusable algorithm library
+
+The [categorical algorithm library](../../behavioral/README.md#reusable-categorical-algorithm-library-experimental)
+adds scoped empirical rarity/novelty and total-variation distribution shift.
+A vendor-neutral, explicitly typed normalized categorical profile constrains
+domain, entity type and feature type across both datasets and all runtime
+paths. It reuses bounded YAML dispatch, count snapshots, event-time windows
+and the existing finding contract. No source-specific mapping or live
+effectiveness is implied.
