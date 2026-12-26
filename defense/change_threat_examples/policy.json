@@ -1,0 +1,66 @@
+{
+  "record_type": "change_threat_policy",
+  "contract_version": "1.0",
+  "tenant_id": "lab-enterprise",
+  "policy_id": "synthetic-change-policy",
+  "rules": [
+    {
+      "scope": {
+        "provider": "argocd",
+        "tenant_id": "lab-enterprise",
+        "environment": "production",
+        "cluster_uid": "synthetic-cluster",
+        "namespace": "argocd"
+      },
+      "stream": "argocd_application",
+      "subject_mode": "explicit_mapping",
+      "max_age_seconds": 600,
+      "slices": [
+        {
+          "namespace": "enterprise.lab",
+          "kind": "application"
+        }
+      ],
+      "mappings": [
+        {
+          "subject": "asset-359736e488320888c76f739dabec523a6d52b16b465b8ce60a962561f6e7bdf2",
+          "asset": {
+            "tenant_id": "lab-enterprise",
+            "namespace": "enterprise.lab",
+            "kind": "application",
+            "native_id": "synthetic-payments-application"
+          }
+        }
+      ]
+    },
+    {
+      "scope": {
+        "provider": "terraform",
+        "tenant_id": "lab-enterprise",
+        "environment": "production",
+        "workspace": "synthetic-workspace",
+        "pipeline_id": "synthetic-pipeline"
+      },
+      "stream": "terraform_plan",
+      "subject_mode": "explicit_mapping",
+      "max_age_seconds": 600,
+      "slices": [
+        {
+          "namespace": "k8s.lab.cluster-a",
+          "kind": "workload"
+        }
+      ],
+      "mappings": [
+        {
+          "subject": "93be8b7583c76326251e562ec85442b3307328950c6d869ca70a118d227bc6d7",
+          "asset": {
+            "tenant_id": "lab-enterprise",
+            "namespace": "k8s.lab.cluster-a",
+            "kind": "workload",
+            "native_id": "synthetic-deployment-uid-01"
+          }
+        }
+      ]
+    }
+  ]
+}

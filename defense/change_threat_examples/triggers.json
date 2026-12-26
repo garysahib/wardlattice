@@ -1,0 +1,86 @@
+{
+  "record_type": "change_threat_triggers",
+  "contract_version": "1.0",
+  "tenant_id": "lab-enterprise",
+  "graph_id": "2b39449980490222134c213000d47bd45f0101a4a0f71315dee8988966d145ff",
+  "bundle_id": "synthetic-change-triggers",
+  "records": [
+    {
+      "sequence": 1,
+      "change_id": "6db84ad0d49d01d224eacc3e857c40a26ac2e22ce355c44eb80dac25aa29ef8f",
+      "contract_version": "1.0",
+      "evidence": {
+        "current": {
+          "sync": "OutOfSync"
+        },
+        "previous": null,
+        "retirement_established": false,
+        "review_topics": [
+          "threat_model"
+        ],
+        "source": "argocd_application",
+        "status": "newly_observed",
+        "subject": "asset-359736e488320888c76f739dabec523a6d52b16b465b8ce60a962561f6e7bdf2"
+      },
+      "live_authorization": false,
+      "observed_at": "2026-12-25T12:00:00Z",
+      "record_type": "defense_change_review",
+      "review_required": true,
+      "scope": {
+        "cluster_uid": "synthetic-cluster",
+        "environment": "production",
+        "namespace": "argocd",
+        "provider": "argocd",
+        "tenant_id": "lab-enterprise"
+      }
+    },
+    {
+      "sequence": 1,
+      "change_id": "c59232b6c4d0df9b4ed1bfbeb71a26495decf085b6e21c4e5fc422496be3ca80",
+      "contract_version": "1.0",
+      "evidence": {
+        "applied": false,
+        "review_topics": [
+          "threat_model"
+        ],
+        "source": "terraform_plan",
+        "subject": "93be8b7583c76326251e562ec85442b3307328950c6d869ca70a118d227bc6d7"
+      },
+      "live_authorization": false,
+      "observed_at": "2026-12-25T12:00:00Z",
+      "record_type": "defense_change_review",
+      "review_required": true,
+      "scope": {
+        "environment": "production",
+        "pipeline_id": "synthetic-pipeline",
+        "provider": "terraform",
+        "tenant_id": "lab-enterprise",
+        "workspace": "synthetic-workspace"
+      }
+    },
+    {
+      "sequence": 2,
+      "change_id": "47b690ef8478a80d7e57ce19b4ad91c27a9fe01bea9b9f651c9063ce584f882d",
+      "contract_version": "1.0",
+      "evidence": {
+        "applied": false,
+        "review_topics": [
+          "threat_model"
+        ],
+        "source": "terraform_plan",
+        "subject": "15ce2ae3aed8b1d90c1ababdae70aa4d52f73a864bbc1a86d969cd927e80f5ed"
+      },
+      "live_authorization": false,
+      "observed_at": "2026-12-25T12:00:00Z",
+      "record_type": "defense_change_review",
+      "review_required": true,
+      "scope": {
+        "environment": "production",
+        "pipeline_id": "synthetic-pipeline",
+        "provider": "terraform",
+        "tenant_id": "lab-enterprise",
+        "workspace": "synthetic-workspace"
+      }
+    }
+  ]
+}
