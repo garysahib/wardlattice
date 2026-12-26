@@ -7,7 +7,7 @@ Proposed sequential engineering PRs; IDs below are roadmap identifiers, not GitH
 - [x] W01 — Expanded AWS discovery (experimental reference implementation; live validation outstanding)
 - [x] W02 — Cross-source application identity (experimental attributed membership view; live evidence integration outstanding)
 - [x] W03 — Environment context enrichment (experimental application-scoped review; live evidence validation outstanding)
-- [ ] W04 — Change-driven threat modeling
+- [x] W04 — Change-driven threat modeling (experimental scoped trigger review; live scheduling and validation outstanding)
 - [ ] W05 — Application-level coverage intelligence
 - [ ] W06 — Unified orchestration
 
@@ -16,6 +16,8 @@ W01 includes scoped EC2 and ACK network inventory, S3, ELBv2, RDS DB instances, 
 W02 adds an independently scoped, graph-bound [application membership view](../../defense/application-identity.md) for exact cross-source asset identities. Conflicting/shared, missing, stale and insufficiently corroborated claims require review. Live authoritative mapping and verification remain outstanding.
 
 W03 composes existing context/trust-zone evidence with the W02 exact application membership view, preserving per-asset gaps and independently classifying application boundaries for reported flows and relationships. See [environment context](../../defense/environment-context.md). No inherited trust, reachability or control-effectiveness claims.
+
+W04 adds [change-driven threat review](../../defense/threat-model.md#change-driven-application-threat-review-experimental) from the existing change feeds, recomputing application context and threat scenarios rather than trusting event-provided risk. Exact direct or explicitly mapped subjects only; unresolved or stale events do not create assets or close hypotheses.
 
 ## Behavioral detection platform
 
