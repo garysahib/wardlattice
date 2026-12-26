@@ -351,3 +351,55 @@ class EnvironmentTests(unittest.TestCase):
         result = self.poll(aws, kinds=("nat_gateway",), at=T3, profile=PROFILE)
         self.assertEqual(result["streams"]["aws_nat_gateway"]["status"], "unavailable")
         self.assertEqual(len(self.read("aws_nat_gateway")), 1)
+
+    def test_load_balancer_paginated_arn_and_settings(self):
+        aws = AWS()
+        aws.clients["elbv2"] = aws
+        arn = f"arn:aws:elasticloadbalancing:{REGION}:{OWNER}:loadbalancer/app/example/0123456789abcdef"
+        row = {"LoadBalancerArn": arn, "VpcId": VPC["VpcId"], "Type": "application",
+               "Scheme": "internet-facing", "IpAddressType": "ipv4",
+               "State": {"Code": "active", "Reason": "private-reason"},
+               "AvailabilityZones": [{"SubnetId": "subnet-aaaaaaaa"}, {"SubnetId": "subnet-bbbbbbbb"}],
+               "SecurityGroups": ["sg-aaaaaaaa"], "DNSName": "private-name.example"}
+        pages = [{"LoadBalancers": [], "NextMarker": "lb-marker"}, {"LoadBalancers": [row]}]
+        def describe(**kwargs):
+            aws.calls.append(kwargs)
+            return pages.pop(0)
+        aws.describe_load_balancers = describe
+        item = cr("load_balancer")
+        item["status"]["ackResourceMetadata"]["arn"] = arn
+        item["status"]["vpcID"] = VPC["VpcId"]
+        item["spec"] = {"type": "application", "scheme": "internal", "ipAddressType": "ipv4",
+                        "subnets": ["subnet-bbbbbbbb", "subnet-aaaaaaaa"], "securityGroups": ["sg-aaaaaaaa"]}
+        result = self.poll(aws, Kube([page(item)]), ("load_balancer",), profile=PROFILE)
+        self.assertEqual(result["streams"]["aws_load_balancer"]["status"], "collected")
+        self.assertEqual(aws.calls, [{"PageSize": 100}, {"PageSize": 100, "Marker": "lb-marker"}])
+        comparison = self.read("comparison_load_balancer")[0]["current"]
+        self.assertEqual(comparison["differing_fields"], ["scheme"])
+        self.assertEqual(comparison["unknown_or_review"], [])
+        graph = reconcile(result["bundle"], PROFILE, T1)
+        self.assertEqual(graph["assets"][0]["asset_id"], comparison["asset_id"])
+        self.assertEqual(graph["assets"][0]["attributes"]["network_exposure"]["status"], "unknown")
+        self.assertNotIn(b"private-name", self.db.read_bytes())
+        self.assertNotIn(b"private-reason", self.db.read_bytes())
+
+    def test_load_balancer_wrong_scope_and_unresolved_references(self):
+        aws = AWS()
+        aws.clients["elbv2"] = aws
+        arn = f"arn:aws:elasticloadbalancing:{REGION}:{OWNER}:loadbalancer/net/example/0123456789abcdef"
+        row = {"LoadBalancerArn": arn, "Type": "network", "State": {"Code": "provisioning"}}
+        aws.describe_load_balancers = lambda **kwargs: {"LoadBalancers": [row]}
+        item = cr("load_balancer")
+        item["status"]["ackResourceMetadata"]["arn"] = arn
+        item["spec"] = {"type": "network", "subnetRefs": [{"from": {"name": "example"}}]}
+        self.poll(aws, Kube([page(item)]), ("load_balancer",), profile=PROFILE)
+        current = self.read("comparison_load_balancer")[0]["current"]
+        self.assertIn("subnet_ids", current["unknown_or_review"])
+        self.assertIn("load_balancer_state_not_active", current["unknown_or_review"])
+        for change in ({"LoadBalancerArn": arn.replace(OWNER, "111111111111")},
+                       {"Type": "application"}, {"State": {"Code": "bad"}}):
+            aws.describe_load_balancers = lambda **kwargs: {"LoadBalancers": [{**row, **change}]}
+            result = self.poll(aws, kinds=("load_balancer",), at=T2, profile=PROFILE)
+            self.assertEqual(result["streams"]["aws_load_balancer"]["status"], "unavailable")
+            self.assertEqual(result["bundle"]["batches"][0]["coverage"], "unknown")
+        self.assertEqual(len(self.read("aws_load_balancer")), 1)

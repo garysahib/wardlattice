@@ -10,11 +10,13 @@ from defense.engine import ContractError, digest
 from defense.inventory_adapters import identifier
 
 EC2_PREFIX = {"vpc": "vpc", "subnet": "subnet", "route_table": "rtb", "security_group": "sg", "internet_gateway": "igw", "nat_gateway": "nat"}
+NETWORK_KINDS = set(EC2_PREFIX) | {"load_balancer"}
 ACK = {"vpc": ("ec2.services.k8s.aws", "v1alpha1", "vpcs", "VPC"),
        "subnet": ("ec2.services.k8s.aws", "v1alpha1", "subnets", "Subnet"),
        "security_group": ("ec2.services.k8s.aws", "v1alpha1", "securitygroups", "SecurityGroup"),
        "internet_gateway": ("ec2.services.k8s.aws", "v1alpha1", "internetgateways", "InternetGateway"),
        "nat_gateway": ("ec2.services.k8s.aws", "v1alpha1", "natgateways", "NATGateway"),
+       "load_balancer": ("elbv2.services.k8s.aws", "v1alpha1", "loadbalancers", "LoadBalancer"),
        "route_table": ("ec2.services.k8s.aws", "v1alpha1", "routetables", "RouteTable"),
        "bucket": ("s3.services.k8s.aws", "v1alpha1", "buckets", "Bucket")}
 PAB = {"blockPublicACLs": "BlockPublicAcls", "ignorePublicACLs": "IgnorePublicAcls",
@@ -36,14 +38,20 @@ def aws_clients(scope, profile=None):
     from botocore.config import Config
     session = boto3.Session(profile_name=profile, region_name=scope["region"])
     settings = Config(connect_timeout=5, read_timeout=20, retries={"mode": "standard", "max_attempts": 2})
-    return {service: session.client(service, config=settings) for service in ("sts", "ec2", "s3")}
+    return {service: session.client(service, config=settings) for service in ("sts", "ec2", "s3", "elbv2")}
 
 
 def _identity(scope, kind, native):
-    pattern = EC2_PREFIX[kind] + r"-(?:[0-9a-f]{8}|[0-9a-f]{17})" if kind in EC2_PREFIX else r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]"
+    if kind == "load_balancer":
+        arn_prefix = f"arn:aws:elasticloadbalancing:{scope['region']}:{scope['account_id']}:loadbalancer/"
+        require(isinstance(native, str) and re.fullmatch(re.escape(arn_prefix) +
+                r"(app|net|gwy)/[A-Za-z0-9-]{1,32}/[0-9a-f]{16}", native), "invalid_load_balancer_arn")
+        pattern = re.escape(native)
+    else:
+        pattern = EC2_PREFIX[kind] + r"-(?:[0-9a-f]{8}|[0-9a-f]{17})" if kind in EC2_PREFIX else r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]"
     require(isinstance(native, str) and re.fullmatch(pattern, native), "invalid_aws_resource_id")
     return {"tenant_id": scope["tenant_id"], "namespace": "aws." + scope["account_id"] + "." + scope["region"],
-            "kind": "network_resource" if kind in EC2_PREFIX else "storage", "native_id": native}
+            "kind": "network_resource" if kind in NETWORK_KINDS else "storage", "native_id": native}
 
 
 def _flags(values, direct=False):
@@ -54,6 +62,12 @@ def _flags(values, direct=False):
 
 
 def _aws_page(clients, scope, kind, token):
+    if kind == "load_balancer":
+        kwargs = {"PageSize": 100}
+        if token:
+            kwargs["Marker"] = token
+        result = object_value(clients["elbv2"].describe_load_balancers(**kwargs))
+        return result.get("LoadBalancers"), result.get("NextMarker")
     if kind == "nat_gateway":
         # DescribeNatGateways is account scoped and has no owner-id filter.
         kwargs = {"MaxResults": 100}
@@ -125,6 +139,38 @@ def _nat_settings(scope, values, direct=False):
     return data
 
 
+def _network_ids(scope, resource, values):
+    if values is None:
+        return None
+    require(isinstance(values, list) and len(values) <= MAX_ITEMS, "invalid_load_balancer_network_list")
+    return sorted({_identity(scope, resource, value)["native_id"] for value in values})
+
+
+def _lb_settings(scope, values, direct=False):
+    data = {}
+    for name, aws_field, ack_field, allowed in (
+        ("lb_type", "Type", "type", ("application", "network", "gateway")),
+        ("scheme", "Scheme", "scheme", ("internal", "internet-facing")),
+        ("ip_address_type", "IpAddressType", "ipAddressType", ("ipv4", "dualstack", "dualstack-without-public-ipv4")),
+    ):
+        value = values.get(aws_field if direct else ack_field)
+        require(value is None or value in allowed, "invalid_load_balancer_setting")
+        data[name] = value
+    if direct:
+        zones = values.get("AvailabilityZones")
+        require(zones is None or isinstance(zones, list) and len(zones) <= MAX_ITEMS,
+                "invalid_load_balancer_zones")
+        subnets = None if zones is None else [object_value(zone).get("SubnetId") for zone in zones]
+        groups = values.get("SecurityGroups")
+    else:
+        # Only compare explicitly enumerated IDs; references and mappings remain unresolved.
+        subnets = values.get("subnets") if not (values.get("subnetRefs") or values.get("subnetMappings")) else None
+        groups = values.get("securityGroups") if not values.get("securityGroupRefs") else None
+    data["subnet_ids"] = _network_ids(scope, "subnet", subnets)
+    data["security_group_ids"] = _network_ids(scope, "security_group", groups)
+    return data
+
+
 def _direct_item(clients, scope, kind, item, secret=None):
     object_value(item)
     if kind == "vpc":
@@ -152,6 +198,18 @@ def _direct_item(clients, scope, kind, item, secret=None):
                 and entry["IpProtocol"] for entry in permissions), "invalid_security_group_permissions")
             data[direction + "_permission_count"] = len(permissions)
             data[direction + "_permission_fingerprint"] = _permission_fingerprint(secret, scope, key, direction, permissions)
+    elif kind == "load_balancer":
+        key = _identity(scope, kind, item.get("LoadBalancerArn"))
+        data = _lb_settings(scope, item, direct=True)
+        type_segment = key["native_id"].split(":loadbalancer/")[1].split("/")[0]
+        require(data["lb_type"] == {"app": "application", "net": "network", "gwy": "gateway"}[type_segment],
+                "load_balancer_type_mismatch")
+        parent = item.get("VpcId")
+        data["vpc_id"] = None if parent is None else _identity(scope, "vpc", parent)["native_id"]
+        state = object_value(item.get("State", {})).get("Code")
+        require(state in (None, "active", "provisioning", "active_impaired", "failed"),
+                "invalid_load_balancer_state")
+        data["state"] = state
     elif kind == "nat_gateway":
         key = _identity(scope, kind, item.get("NatGatewayId"))
         state = item.get("State")
@@ -193,7 +251,7 @@ def _direct_item(clients, scope, kind, item, secret=None):
 
 
 def direct_snapshot(clients, scope, kind, secret=None):
-    service = "ec2" if kind in EC2_PREFIX else "s3"
+    service = "elbv2" if kind == "load_balancer" else ("ec2" if kind in EC2_PREFIX else "s3")
 
     def verify():
         identity = clients["sts"].get_caller_identity()
@@ -258,6 +316,11 @@ def _controller(item, scope, kind, key):
         record.update(vpc_id=parent, map_public_ip_on_launch=desired)
         if native and metadata.get("arn") and owner and region:
             require(metadata["arn"] == f"arn:aws:ec2:{region}:{owner}:subnet/{native}", "ack_subnet_arn_mismatch")
+    elif kind == "load_balancer":
+        native = metadata.get("arn")
+        record.update(_lb_settings(scope, spec))
+        parent = status.get("vpcID")
+        record["vpc_id"] = None if parent is None else _identity(scope, "vpc", parent)["native_id"]
     elif kind == "nat_gateway":
         native = status.get("natGatewayID")
         record.update(_nat_settings(scope, spec))
@@ -322,6 +385,14 @@ def compare_signals(controllers, cloud):
                     unresolved.append(field)
                 elif cr[field] != observation[field]:
                     differences.append(field)
+        elif cr["resource_kind"] == "load_balancer":
+            for field in ("lb_type", "scheme", "ip_address_type", "vpc_id", "subnet_ids", "security_group_ids"):
+                if cr[field] is None or observation[field] is None:
+                    unresolved.append(field)
+                elif cr[field] != observation[field]:
+                    differences.append(field)
+            if observation["state"] != "active":
+                unresolved.append("load_balancer_state_not_active")
         elif cr["resource_kind"] == "nat_gateway":
             for field in ("vpc_id", "subnet_id", "connectivity_type", "availability_mode"):
                 if field == "subnet_id" and cr[field] is None and observation["availability_mode"] == "regional":
@@ -372,7 +443,7 @@ def _bundle(scope, profile, streams, kinds, at):
         source = "aws-direct-" + kind
         require(any(s["source_id"] == source and s["source_kind"] == "cloud_control_plane"
                     for s in profile["sources"]), "aws_source_not_bound")
-        sl = {"namespace": namespace, "kind": "network_resource" if kind in EC2_PREFIX else "storage"}
+        sl = {"namespace": namespace, "kind": "network_resource" if kind in NETWORK_KINDS else "storage"}
         rows = streams.get(stream, {})
         batch = digest([scope, stream, at, rows])
         observations = []
