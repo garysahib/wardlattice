@@ -516,3 +516,59 @@ class EnvironmentTests(unittest.TestCase):
             self.assertEqual(result["streams"]["aws_lambda_function"]["status"], "unavailable")
             self.assertEqual(result["bundle"]["batches"][0]["coverage"], "unknown")
         self.assertEqual(len(self.read("aws_lambda_function")), 1)
+
+    def test_iam_role_global_scope_and_policy_inventory(self):
+        aws = AWS()
+        aws.clients["iam"] = aws
+        arn = f"arn:aws:iam::{OWNER}:role/service-role/example"
+        managed = "arn:aws:iam::aws:policy/ReadOnlyAccess"
+        boundary = f"arn:aws:iam::{OWNER}:policy/example-boundary"
+        row = {"Arn": arn, "RoleName": "example", "RoleId": "AROAABCDEFGHIJKLMNOPQ",
+               "MaxSessionDuration": 3600, "PermissionsBoundary": {"PermissionsBoundaryArn": boundary},
+               "AssumeRolePolicyDocument": {"Statement": [{"Principal": {"AWS": "private-principal"}}]}}
+        aws.list_roles = lambda **kwargs: {"Roles": [row], "IsTruncated": False}
+        pages = [{"AttachedPolicies": [], "Marker": "policy-cursor", "IsTruncated": True},
+                 {"AttachedPolicies": [{"PolicyArn": managed}], "IsTruncated": False}]
+        def attached(**kwargs):
+            aws.calls.append(kwargs)
+            return pages.pop(0)
+        aws.list_attached_role_policies = attached
+        aws.list_role_policies = lambda **kwargs: {"PolicyNames": ["example-inline"], "IsTruncated": False}
+        item = cr("iam_role")
+        item["status"]["ackResourceMetadata"].update(arn=arn, region="aws-global")
+        item["status"]["roleID"] = row["RoleId"]
+        item["spec"] = {"name": "example", "maxSessionDuration": 7200, "permissionsBoundary": boundary,
+                        "policies": [managed], "inlinePolicies": {"example-inline": "private-inline"}}
+        result = self.poll(aws, Kube([page(item)]), ("iam_role",), profile=PROFILE)
+        self.assertEqual(result["streams"]["aws_iam_role"]["status"], "collected")
+        self.assertEqual(aws.calls[-1], {"RoleName": "example", "MaxItems": 100, "Marker": "policy-cursor"})
+        comparison = self.read("comparison_iam_role")[0]["current"]
+        self.assertEqual(comparison["differing_fields"], ["max_session_duration"])
+        self.assertEqual(comparison["unknown_or_review"], ["effective_permissions_not_evaluated"])
+        batch = result["bundle"]["batches"][0]
+        self.assertEqual(batch["slice"], {"namespace": f"aws.{OWNER}.global", "kind": "service_identity"})
+        self.assertNotIn(b"private-principal", self.db.read_bytes())
+        self.assertNotIn(b"private-inline", self.db.read_bytes())
+
+    def test_iam_role_incomplete_policy_listing_preserves_baseline(self):
+        aws = AWS()
+        aws.clients["iam"] = aws
+        row = {"Arn": f"arn:aws:iam::{OWNER}:role/example", "RoleName": "example",
+               "RoleId": "AROAABCDEFGHIJKLMNOPQ", "AssumeRolePolicyDocument": {"Statement": []}}
+        aws.list_roles = lambda **kwargs: {"Roles": [row], "IsTruncated": False}
+        aws.list_attached_role_policies = lambda **kwargs: {"AttachedPolicies": [], "IsTruncated": False}
+        aws.list_role_policies = lambda **kwargs: {"PolicyNames": [], "IsTruncated": False}
+        self.poll(aws, kinds=("iam_role",), profile=PROFILE)
+        aws.list_attached_role_policies = lambda **kwargs: {"AttachedPolicies": [], "IsTruncated": True}
+        result = self.poll(aws, kinds=("iam_role",), at=T2, profile=PROFILE)
+        self.assertEqual(result["streams"]["aws_iam_role"]["status"], "unavailable")
+        self.assertEqual(result["bundle"]["batches"][0]["coverage"], "unknown")
+        row["Arn"] = row["Arn"].replace(OWNER, "111111111111")
+        result = self.poll(aws, kinds=("iam_role",), at=T3, profile=PROFILE)
+        self.assertEqual(result["streams"]["aws_iam_role"]["status"], "unavailable")
+        self.assertEqual(len(self.read("aws_iam_role")), 1)
+
+    def test_iam_role_requires_key_before_collection(self):
+        aws = AWS()
+        with self.assertRaises(ContractError):
+            observe(CFG, self.db, None, aws=aws.clients, kinds=("iam_role",), clock=lambda: T1)

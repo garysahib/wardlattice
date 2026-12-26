@@ -1,6 +1,7 @@
 """Compare namespaced ACK controller observations with scoped EC2 and S3 reads."""
 import re
 import json
+from urllib.parse import unquote
 
 from defense.change_monitor import ChangeFeed, MAX_ITEMS
 from defense.collection_runtime import utc_now
@@ -19,6 +20,7 @@ ACK = {"vpc": ("ec2.services.k8s.aws", "v1alpha1", "vpcs", "VPC"),
        "load_balancer": ("elbv2.services.k8s.aws", "v1alpha1", "loadbalancers", "LoadBalancer"),
        "rds_instance": ("rds.services.k8s.aws", "v1alpha1", "dbinstances", "DBInstance"),
        "lambda_function": ("lambda.services.k8s.aws", "v1alpha1", "functions", "Function"),
+       "iam_role": ("iam.services.k8s.aws", "v1alpha1", "roles", "Role"),
        "route_table": ("ec2.services.k8s.aws", "v1alpha1", "routetables", "RouteTable"),
        "bucket": ("s3.services.k8s.aws", "v1alpha1", "buckets", "Bucket")}
 PAB = {"blockPublicACLs": "BlockPublicAcls", "ignorePublicACLs": "IgnorePublicAcls",
@@ -40,7 +42,7 @@ def aws_clients(scope, profile=None):
     from botocore.config import Config
     session = boto3.Session(profile_name=profile, region_name=scope["region"])
     settings = Config(connect_timeout=5, read_timeout=20, retries={"mode": "standard", "max_attempts": 2})
-    return {service: session.client(service, config=settings) for service in ("sts", "ec2", "s3", "elbv2", "rds", "lambda")}
+    return {service: session.client(service, config=settings) for service in ("sts", "ec2", "s3", "elbv2", "rds", "lambda", "iam")}
 
 
 def _asset_kind(kind):
@@ -50,7 +52,13 @@ def _asset_kind(kind):
         return "database"
     if kind == "lambda_function":
         return "cloud_compute"
+    if kind == "iam_role":
+        return "service_identity"
     return "storage"
+
+
+def _namespace(scope, kind):
+    return "aws." + scope["account_id"] + "." + ("global" if kind == "iam_role" else scope["region"])
 
 
 def _identity(scope, kind, native):
@@ -59,6 +67,8 @@ def _identity(scope, kind, native):
         require(isinstance(native, str) and re.fullmatch(re.escape(arn_prefix) +
                 r"(app|net|gwy)/[A-Za-z0-9-]{1,32}/[0-9a-f]{16}", native), "invalid_load_balancer_arn")
         pattern = re.escape(native)
+    elif kind == "iam_role":
+        pattern = r"AROA[A-Z0-9]{12,64}"
     elif kind == "lambda_function":
         arn_prefix = f"arn:aws:lambda:{scope['region']}:{scope['account_id']}:function:"
         pattern = re.escape(arn_prefix) + r"[A-Za-z0-9_-]{1,64}"
@@ -67,7 +77,7 @@ def _identity(scope, kind, native):
     else:
         pattern = EC2_PREFIX[kind] + r"-(?:[0-9a-f]{8}|[0-9a-f]{17})" if kind in EC2_PREFIX else r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]"
     require(isinstance(native, str) and re.fullmatch(pattern, native), "invalid_aws_resource_id")
-    return {"tenant_id": scope["tenant_id"], "namespace": "aws." + scope["account_id"] + "." + scope["region"],
+    return {"tenant_id": scope["tenant_id"], "namespace": _namespace(scope, kind),
             "kind": _asset_kind(kind), "native_id": native}
 
 
@@ -78,7 +88,24 @@ def _flags(values, direct=False):
     return fields
 
 
+def _iam_token(result):
+    truncated = result.get("IsTruncated")
+    require(type(truncated) is bool, "invalid_iam_pagination")
+    if truncated:
+        token = result.get("Marker")
+        require(isinstance(token, str) and 0 < len(token) <= 16384, "invalid_iam_cursor")
+        return token
+    require(result.get("Marker") in (None, ""), "invalid_iam_pagination")
+    return None
+
+
 def _aws_page(clients, scope, kind, token):
+    if kind == "iam_role":
+        kwargs = {"MaxItems": 100}
+        if token:
+            kwargs["Marker"] = token
+        result = object_value(clients["iam"].list_roles(**kwargs))
+        return result.get("Roles"), _iam_token(result)
     if kind == "lambda_function":
         kwargs = {"MaxItems": 50}
         if token:
@@ -276,6 +303,47 @@ def _lambda_settings(scope, values, direct=False):
     return data
 
 
+def _iam_role_name(scope, arn):
+    prefix = f"arn:aws:iam::{scope['account_id']}:role/"
+    require(isinstance(arn, str) and re.fullmatch(re.escape(prefix) + r"[A-Za-z0-9+=,.@_/-]{1,512}", arn),
+            "invalid_iam_role_arn")
+    name = arn.rsplit("/", 1)[1]
+    require(re.fullmatch(r"[A-Za-z0-9+=,.@_-]{1,64}", name), "invalid_iam_role_name")
+    return name
+
+
+def _policy_arn(scope, arn):
+    require(isinstance(arn, str) and re.fullmatch(
+        r"arn:aws:iam::(?:aws|" + scope["account_id"] + r"):policy/[A-Za-z0-9+=,.@_/-]{1,512}", arn),
+        "invalid_iam_policy_arn")
+    return arn
+
+
+def _iam_list(client, method, field, role_name):
+    items, seen, token = [], set(), None
+    for _ in range(64):
+        kwargs = {"RoleName": role_name, "MaxItems": 100}
+        if token:
+            kwargs["Marker"] = token
+        result = object_value(getattr(client, method)(**kwargs))
+        rows = result.get(field)
+        require(isinstance(rows, list) and len(rows) <= 100 and len(items) + len(rows) <= MAX_ITEMS,
+                "invalid_iam_role_policy_page")
+        items.extend(rows)
+        token = _iam_token(result)
+        if token is None:
+            return items
+        require(token not in seen, "iam_cursor_cycle")
+        seen.add(token)
+    raise ContractError("iam_policy_page_limit")
+
+
+def _policy_name(value):
+    require(isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9+=,.@_-]{1,128}", value),
+            "invalid_iam_policy_name")
+    return value
+
+
 def _direct_item(clients, scope, kind, item, secret=None):
     object_value(item)
     if kind == "vpc":
@@ -303,6 +371,29 @@ def _direct_item(clients, scope, kind, item, secret=None):
                 and entry["IpProtocol"] for entry in permissions), "invalid_security_group_permissions")
             data[direction + "_permission_count"] = len(permissions)
             data[direction + "_permission_fingerprint"] = _permission_fingerprint(secret, scope, key, direction, permissions)
+    elif kind == "iam_role":
+        name = _iam_role_name(scope, item.get("Arn"))
+        require(item.get("RoleName") == name, "iam_role_name_mismatch")
+        key = _identity(scope, kind, item.get("RoleId"))
+        boundary = object_value(item.get("PermissionsBoundary", {})).get("PermissionsBoundaryArn")
+        duration = item.get("MaxSessionDuration")
+        require(duration is None or type(duration) is int and 3600 <= duration <= 43200,
+                "invalid_iam_session_duration")
+        trust = item.get("AssumeRolePolicyDocument")
+        if isinstance(trust, str):
+            try:
+                trust = json.loads(trust)
+            except json.JSONDecodeError:
+                trust = json.loads(unquote(trust))
+        object_value(trust)
+        client = clients["iam"]
+        managed = _iam_list(client, "list_attached_role_policies", "AttachedPolicies", name)
+        inline = _iam_list(client, "list_role_policies", "PolicyNames", name)
+        data = {"role_arn": item["Arn"], "max_session_duration": duration,
+                "permissions_boundary_arn": None if boundary is None else _policy_arn(scope, boundary),
+                "managed_policy_arns": sorted({_policy_arn(scope, object_value(row).get("PolicyArn")) for row in managed}),
+                "inline_policy_names": sorted({_policy_name(value) for value in inline}),
+                "trust_policy_fingerprint": fingerprint(secret, ["iam-trust-v1", key, trust])}
     elif kind == "lambda_function":
         key = _identity(scope, kind, item.get("FunctionArn"))
         data = _lambda_settings(scope, item, direct=True)
@@ -373,12 +464,12 @@ def _direct_item(clients, scope, kind, item, secret=None):
 
 
 def direct_snapshot(clients, scope, kind, secret=None):
-    service = {"load_balancer": "elbv2", "rds_instance": "rds", "lambda_function": "lambda"}.get(kind, "ec2" if kind in EC2_PREFIX else "s3")
+    service = {"load_balancer": "elbv2", "rds_instance": "rds", "lambda_function": "lambda", "iam_role": "iam"}.get(kind, "ec2" if kind in EC2_PREFIX else "s3")
 
     def verify():
         identity = clients["sts"].get_caller_identity()
         require(identity.get("Account") == scope["account_id"] and
-                clients[service].meta.region_name == scope["region"], "aws_authority_mismatch")
+                (kind == "iam_role" or clients[service].meta.region_name == scope["region"]), "aws_authority_mismatch")
 
     verify()
     items, seen, token = {}, set(), None
@@ -404,7 +495,8 @@ def _controller(item, scope, kind, key):
     metadata = object_value(status.get("ackResourceMetadata", {}))
     spec = object_value(item.get("spec"))
     owner, region = metadata.get("ownerAccountID"), metadata.get("region")
-    require(owner in (None, scope["account_id"]) and region in (None, scope["region"])
+    valid_region = region in (None, scope["region"]) or (kind == "iam_role" and region in ("", "aws-global", "us-east-1"))
+    require(owner in (None, scope["account_id"]) and valid_region
             and metadata.get("partition") in (None, "aws"), "ack_authority_mismatch")
     conditions = status.get("conditions", [])
     require(isinstance(conditions, list) and len(conditions) <= 128, "invalid_ack_conditions")
@@ -438,6 +530,27 @@ def _controller(item, scope, kind, key):
         record.update(vpc_id=parent, map_public_ip_on_launch=desired)
         if native and metadata.get("arn") and owner and region:
             require(metadata["arn"] == f"arn:aws:ec2:{region}:{owner}:subnet/{native}", "ack_subnet_arn_mismatch")
+    elif kind == "iam_role":
+        native = status.get("roleID")
+        arn = metadata.get("arn")
+        if arn is not None:
+            _iam_role_name(scope, arn)
+        else:
+            native = None
+        managed = spec.get("policies") if not spec.get("policyRefs") else None
+        require(managed is None or isinstance(managed, list) and len(managed) <= MAX_ITEMS,
+                "invalid_ack_iam_policies")
+        inline = spec.get("inlinePolicies")
+        require(inline is None or isinstance(inline, dict) and len(inline) <= MAX_ITEMS,
+                "invalid_ack_iam_inline_policies")
+        boundary = spec.get("permissionsBoundary") if not spec.get("permissionsBoundaryRef") else None
+        duration = spec.get("maxSessionDuration")
+        require(duration is None or type(duration) is int and 3600 <= duration <= 43200,
+                "invalid_iam_session_duration")
+        record.update(role_arn=arn, max_session_duration=duration,
+                      permissions_boundary_arn=None if boundary is None else _policy_arn(scope, boundary),
+                      managed_policy_arns=None if managed is None else sorted({_policy_arn(scope, value) for value in managed}),
+                      inline_policy_names=None if inline is None else sorted(_policy_name(name) for name in inline))
     elif kind == "lambda_function":
         native = metadata.get("arn")
         record.update(_lambda_settings(scope, spec))
@@ -492,7 +605,7 @@ def _controller(item, scope, kind, key):
             require(arn == "arn:aws:s3:::" + native, "ack_bucket_arn_mismatch")
         if not arn:
             native = None
-    if owner and region and native:
+    if owner and (region or kind == "iam_role") and native:
         record["asset"] = _identity(scope, kind, native)
     return record
 
@@ -521,6 +634,14 @@ def compare_signals(controllers, cloud):
                     unresolved.append(field)
                 elif cr[field] != observation[field]:
                     differences.append(field)
+        elif cr["resource_kind"] == "iam_role":
+            for field in ("role_arn", "max_session_duration", "permissions_boundary_arn",
+                          "managed_policy_arns", "inline_policy_names"):
+                if cr[field] is None or (observation[field] is None and field != "permissions_boundary_arn"):
+                    unresolved.append(field)
+                elif cr[field] != observation[field]:
+                    differences.append(field)
+            unresolved.append("effective_permissions_not_evaluated")
         elif cr["resource_kind"] == "lambda_function":
             for field in ("function_name", "runtime", "package_type", "architectures", "execution_role_arn",
                           "subnet_ids", "security_group_ids"):
@@ -587,7 +708,6 @@ def compare_signals(controllers, cloud):
 def _bundle(scope, profile, streams, kinds, at):
     """Project direct observations into the existing discovery graph contract."""
     tenant = scope["tenant_id"]
-    namespace = "aws." + scope["account_id"] + "." + scope["region"]
     require(profile["tenant_id"] == tenant, "aws_profile_scope_mismatch")
     batches = []
     for kind in kinds:
@@ -595,7 +715,7 @@ def _bundle(scope, profile, streams, kinds, at):
         source = "aws-direct-" + kind
         require(any(s["source_id"] == source and s["source_kind"] == "cloud_control_plane"
                     for s in profile["sources"]), "aws_source_not_bound")
-        sl = {"namespace": namespace, "kind": _asset_kind(kind)}
+        sl = {"namespace": _namespace(scope, kind), "kind": _asset_kind(kind)}
         rows = streams.get(stream, {})
         batch = digest([scope, stream, at, rows])
         observations = []
@@ -621,7 +741,7 @@ def observe(config, path, key, kube=None, aws=None, kinds=("vpc", "bucket"), clo
     if profile is not None:
         require(aws is not None, "aws_profile_requires_direct")
         _bundle(scope, profile, {}, kinds, clock())
-    if kube is not None or (aws is not None and "security_group" in kinds):
+    if kube is not None or (aws is not None and set(kinds) & {"security_group", "iam_role"}):
         fingerprint(key, None)
     at = clock()
     streams, reports = {}, {}
