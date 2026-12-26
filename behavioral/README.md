@@ -99,5 +99,68 @@ and 12,288 findings. This intentionally conservative offline limit is not a
 production throughput target. Adopters must supply tenant-isolated normalized
 event batches and independently approved training data; this registry does
 not establish source authenticity, baseline approval, contamination resistance
-or SIEM runtime parity. Persistent baseline lifecycle, streaming event time,
-additional algorithms and performance validation are future stages.
+or SIEM runtime parity. Persistent candidate snapshots are described below; governed promotion,
+streaming event time, additional algorithms and performance validation are future stages.
+
+## Persistent candidate baselines (experimental offline reference)
+
+The baseline store supports the four stateful registered algorithms. It
+separates fitting from scoring and persists only sufficient aggregate counts
+by the existing detector scope, not raw training events, command arguments,
+or full timestamps per event. Entity and feature identifiers in count rows
+can still be sensitive; use pseudonymized normalized identifiers and keep the
+database in an adopter-controlled, tenant-isolated directory with restricted
+access, encryption at rest and an appropriate retention policy.
+
+Set `WARDLATTICE_BASELINE_KEY` through an independently managed secret
+provider to a randomly generated key encoded as at least 32 bytes of hex.
+Do not place it in the repository, logs, shell history or database. Every
+database is bound to a single explicit tenant and source binding and that
+key. Persistent fitting and replay require unique stable source event IDs
+even for Linux, whose older transient fixture replay accepts missing IDs.
+Adapt the telemetry or use transient replay where such IDs are unavailable.
+
+For approved, time-bounded normalized training data:
+
+```bash
+mkdir -p build
+python scripts/run_behavioral_baseline.py \
+  --database build/baseline.sqlite --tenant example-tenant --source-binding example-source \
+  fit --detector behavioral/detectors/endpoint/linux/command_frequency/detector.yaml \
+  --training approved-training-with-ids.jsonl --dataset-id example-reviewed-dataset
+```
+
+The fit result contains an immutable snapshot ID. To inspect metadata or
+score a strictly later evaluation batch against that explicit candidate:
+
+```bash
+python scripts/run_behavioral_baseline.py \
+  --database build/baseline.sqlite --tenant example-tenant --source-binding example-source \
+  inspect --snapshot SNAPSHOT_ID
+
+python scripts/run_behavioral_baseline.py \
+  --database build/baseline.sqlite --tenant example-tenant --source-binding example-source \
+  replay --detector behavioral/detectors/endpoint/linux/command_frequency/detector.yaml \
+  --snapshot SNAPSHOT_ID --evaluation evaluation-with-ids.jsonl --output build/replay.json
+```
+
+Replay and inspect open the store read-only; replay writes a new output file
+and will not overwrite an existing one. New local database files are created
+with owner-only permissions on POSIX. Protect existing files and parent
+directories independently. Multiple snapshots are immutable and explicit;
+there is no latest-baseline selection, implicit update, activation or
+promotion. SQLite transactions prevent partial inserts. Identical fit
+requests are idempotent, and reuse of a dataset identifier or equivalent
+order-independent training commitment for the same detector is rejected
+unless it is the identical snapshot. Replays reject changed detector
+configuration, tenant/source/key mismatch, overlapping event IDs and training
+at or after evaluation. The HMAC authenticates the snapshot with the supplied
+key and conceals event IDs in the persisted overlap index. It is not evidence
+of external source authenticity, dataset approval or independently attested
+integrity. Anyone controlling the key or storage could forge or delete data;
+protect both independently. No automated rotation, deletion or retention
+enforcement is provided, and an old key remains necessary to read old
+snapshots. The store is bounded to 1,024 snapshots, each within the same
+offline 4,096-event/8 MiB contract as the unified engine. Identity sequences
+are stateless and cannot be fitted. This reference does not establish
+multi-process production scale or live SIEM conformance.
