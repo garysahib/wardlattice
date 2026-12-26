@@ -27,7 +27,7 @@ W06 adds [unified read-only orchestration](../../defense/security-orchestration.
 
 - [x] W07 — Unified YAML behavioral engine (experimental bounded batch registry; runtime conformance outstanding)
 - [x] W08 — Persistent baseline management (experimental immutable candidate snapshots; governed activation and live validation outstanding)
-- [ ] W09 — Streaming detection and event-time handling
+- [x] W09 — Streaming detection and event-time handling (experimental bounded event-time session; live/durable streaming outstanding)
 - [ ] W10 — Behavioral algorithm library
 - [ ] W11 — Cross-domain behavioral detectors
 - [ ] W12 — OCSF and SIEM interoperability
@@ -35,7 +35,7 @@ W06 adds [unified read-only orchestration](../../defense/security-orchestration.
 - [ ] W14 — Governed adaptive learning
 - [ ] W15 — Scalability and runtime validation
 
-W07 unifies the five existing behavioral algorithms under one [registered YAML replay boundary](../../behavioral/README.md#unified-yaml-engine-experimental-batch-reference), preserving legacy CLI finding formats and validating algorithm scopes, parameters and separated chronological datasets. W08 adds [persistent candidate baselines](../../behavioral/README.md#persistent-candidate-baselines-experimental-offline-reference) with explicit tenant/source/configuration binding, minimized count state, authenticated immutable snapshots and read-only offline replay. Streaming and governed promotion remain separate milestones.
+W07 unifies the five existing behavioral algorithms under one [registered YAML replay boundary](../../behavioral/README.md#unified-yaml-engine-experimental-batch-reference), preserving legacy CLI finding formats and validating algorithm scopes, parameters and separated chronological datasets. W08 adds [persistent candidate baselines](../../behavioral/README.md#persistent-candidate-baselines-experimental-offline-reference) with explicit tenant/source/configuration binding, minimized count state, authenticated immutable snapshots and read-only offline replay. W09 adds a [bounded event-time session](../../behavioral/README.md#event-time-session-experimental-bounded-stream-reference) with monotonic watermarks, late/conflicting duplicate rejection, tumbling windows and cross-watermark identity sequence handling. Durable distributed streaming and governed promotion remain separate validation and engineering work.
 
 ## Agentic MDR
 
